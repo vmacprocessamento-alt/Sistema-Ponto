@@ -38,7 +38,7 @@ já marcando o projeto de quem bateu.
 ## Não pode acontecer (anti-objetivos)
 
 - Gravar marcação sem o gestor confirmar. As sugestões (projeto de ontem, FOLGA
-  sugerida) só valem depois de **Salvar**.
+  sugerida no fim de semana) só valem depois de **Salvar**.
 - Notificação repetida no mesmo dia (reinício do servidor, dois aparelhos) ou
   nenhuma notificação porque o servidor estava fora às 09:00 em ponto.
 - Funcionário conseguir marcar ou mudar a própria marcação.
@@ -76,10 +76,10 @@ não saiu, monta e envia.
 - **"Bateu ponto hoje"** = tem qualquer batida (`time_records`) com data de hoje
   em Brasília até a hora do envio. A saída 07:00 de quem fez a noite de ontem
   conta como "bateu" (o gestor marca o projeto normalmente).
-- **Uma vez por dia, mesmo com reinício:** grava um marcador do dia (ex.:
-  documento `field_day_reminders/{yyyy-mm-dd}`, ou um campo num documento de
-  configuração) antes ou junto do envio, e confere antes de enviar. Se o
-  servidor subir depois das 09:00 e o dia ainda não tiver saído, envia na hora.
+- **Uma vez por dia, mesmo com reinício:** grava um marcador do dia com
+  `create()` atômico (ex.: documento `field_day_reminders/{yyyy-mm-dd}`) antes
+  de enviar; se já existe, não envia. Se o servidor subir depois das 09:00 e o
+  dia ainda não tiver saído, envia na hora.
 - Leituras: os usuários (poucos) e as batidas do dia (consulta por data). Nada
   de varrer histórico.
 
@@ -117,17 +117,27 @@ DIÁRIAS
 
 - Uma linha por pessoa: escolhe **projeto** (campo de texto com sugestões),
   **FOLGA** ou **Outro** (abre um texto curto). Uma escolha exclui as outras.
-- **Pré-preenchimento (só sugestão, não grava):**
+- **Pré-preenchimento (só sugestão, não grava até Salvar):**
   - quem bateu ponto e não tem marcação no dia: o projeto da marcação mais
     recente dessa pessoa nos últimos dias (o "de ontem");
-  - quem não bateu: nada escolhido, em destaque, para o gestor decidir;
+  - quem não bateu, em dia útil: nada escolhido, em destaque, para o gestor
+    decidir (é o que ele pediu: ver se é folga ou não);
+  - quem não bateu, em sábado, domingo ou feriado nacional (`isHoliday`):
+    FOLGA sugerida, em destaque, para o gestor confirmar ou trocar;
   - quem já tem marcação no dia: mostra a marcação gravada.
 - **Sugestões do projeto:** os nomes já usados, mais recentes primeiro, filtrando
   pelo que foi digitado (sem diferenciar maiúscula/acento ao filtrar). Gravar um
   projeto novo passa a sugeri-lo.
-- **Salvar** grava as linhas que têm escolha; linha sem escolha não grava nada
-  (e não apaga o que já existia, a não ser que o gestor limpe de propósito,
-  ver abaixo). Precisa dar para **limpar** uma marcação feita errado.
+- **Salvar** grava **todas as linhas que estão com uma escolha na tela**,
+  inclusive as sugestões que o gestor não mexeu (é o ponto do pré-preenchimento:
+  um toque em Salvar confirma o dia). Linha vazia não grava nada e não apaga o
+  que já existia.
+- **Limpar** (por linha, numa marcação já gravada) apaga a marcação feita
+  errado.
+- Sem motivo obrigatório (seria um campo por pessoa todo dia, o contrário do
+  que o gestor quer). Cada Salvar e cada Limpar grava auditoria em
+  `system_audits` (quem, quando, pessoa, dia, antes e depois), como as outras
+  ações de admin; a marcação guarda `set_by_*` e `updated_at`.
 - **Setas de dia** para marcar ou corrigir dias anteriores (e o próprio dia
   aberto pela notificação). Dia futuro: chamada do desenhista (bloquear é o
   simples).
@@ -194,8 +204,17 @@ projetos.
 
 ## Decisões de quem desenhou (o gestor pode corrigir)
 
-- A pessoa vê a própria marcação no Dash, só leitura; só admin marca.
-- Só papel `admin` recebe a notificação (como o "Pedido de nova senha").
+- A pessoa vê a própria marcação no Dash, só leitura.
+- **Só papel `admin` marca e recebe a notificação** (como o "Pedido de nova
+  senha"). O papel `manager` ("Gestor" no cadastro) vê a tela e as marcações,
+  só leitura, como já acontece com a edição de pontos (`TeamRecordsScreen`
+  `canEdit: _isAdmin`). Atenção: `require_admin_user` e a regra `isAdmin()` do
+  Firestore deixam `manager` passar; a gravação precisa conferir
+  `role == 'admin'` explicitamente, como os endpoints de diárias.
+- Salvar grava tudo o que está escolhido na tela, sugestões incluídas.
+- FOLGA sugerida (não gravada) para quem não bateu ponto no fim de semana e
+  feriado; em dia útil, nada sugerido.
+- Sem motivo obrigatório; auditoria em `system_audits`.
 - Diárias aparecem numa seção própria, sem "bateu/não bateu".
 - Nada é gravado sem Salvar.
 - Pendências: FOLGA e Outro tiram o dia da lista; projeto sem batida não tira.
