@@ -413,6 +413,11 @@ List<List<DateTime>> _fitColumns(List<List<DateTime>> sessions) {
 /// 20-21). Cada janela do dia da entrada que o turno cobre inteira e ficou sem
 /// refeicao e descontada como pausa automatica de 1h.
 ///
+/// ESTAGIARIO E HORA CORRIDA (01/12/2026, decisao do gestor): nele so a pausa
+/// batida desconta, sem refeicao automatica. O Yan entrou 11:57 para pagar as
+/// horas do feriado e saiu 19:30; o app descontava o almoco 12-13 e mostrava
+/// 13:00-19:30 (6h30). No mes, 8h a menos que os registros.
+///
 /// Turno aberto (sem saida) ou fechado no "Esqueci" (saida 1s depois da
 /// entrada) nao soma horas; sem nenhuma outra sessao no dia, a linha mostra
 /// so a entrada.
@@ -422,6 +427,7 @@ Map<String, dynamic> computeWorkDay(
       .map((item) => Map<String, dynamic>.from(item as Map))
       .toList());
 
+  final automaticMeals = role != 'intern' && role != 'estagiario';
   final plans = <_ShiftPlan>[];
   DateTime? openEntry;
   for (final shift in _pairShifts(ordered)) {
@@ -444,6 +450,7 @@ Map<String, dynamic> computeWorkDay(
     ];
     final plan =
         _ShiftPlan(roundPunchTime(shift.entry), roundPunchTime(exit), pauses);
+    if (!automaticMeals) plan.windows.clear();
     // Cada pausa batida e a refeicao da janela mais proxima dela, nao a do
     // tipo do botao: o app oferece sempre a Pausa 1 primeiro, e a pausa da
     // madrugada batida como Pausa 1 ainda descontava o jantar automatico.

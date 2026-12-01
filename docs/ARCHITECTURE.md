@@ -62,6 +62,14 @@ de `firestore.rules`.
    Fora do primeiro acesso, trocar a senha exige a senha atual
    (`current_password`).
 
+### Cálculo das horas (folha e Dash)
+`utils/timesheet.dart` (`computeWorkDay`): cada batida arredondada para a meia
+hora; o dia é a soma dos turnos menos as pausas. Quem não é estagiário tem a
+**refeição automática**: almoço 12–13 e jantar 20–21 do dia da entrada são
+descontados (1h cada) quando o turno cobre a janela inteira e não há pausa
+batida nem intervalo de até 2h entre turnos perto dela. **Estagiário é hora
+corrida** (01/12/2026): só a pausa batida desconta.
+
 ### Login perdido e senha esquecida (19/11/2026)
 Guilherme e Lilian (Android) caíram no login sem tocar em Sair e não lembravam
 a senha criada no primeiro acesso (o log mostrou 6-7 senhas erradas seguidas).

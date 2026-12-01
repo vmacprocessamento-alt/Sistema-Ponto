@@ -990,4 +990,52 @@ void main() {
     // Sem pausa batida: almoco e jantar automaticos.
     expect(batch['2026-11-14']!['total_hours'], 19.0);
   });
+
+  group('estagiario e hora corrida (01/12/2026)', () {
+    Map<String, dynamic> intern(List<Map<String, dynamic>> records) {
+      final grouped = groupRecordsByWorkDay(records);
+      final entry = grouped.entries.single;
+      return computeWorkDay(entry.key, entry.value, 'intern');
+    }
+
+    test('Yan 04/11: entrou 11:57 e saiu 19:30, sem almoco descontado', () {
+      final day = intern([
+        _punch('a', 'check_in', '2026-11-04T11:57:43'),
+        _punch('b', 'check_out', '2026-11-04T19:30:00'),
+      ]);
+      expect((day['check_in'], day['check_out']), ('12:00', '19:30'));
+      expect(day['total_hours'], 7.5);
+      // 13:30-19:30 normais; 12:00-13:30 fora do horario do estagiario.
+      expect(day['regular_hours'], 6.0);
+      expect(day['overtime_hours'], 1.5);
+    });
+
+    test('ficou ate 21:30: sem jantar descontado', () {
+      final day = intern([
+        _punch('a', 'check_in', '2026-11-09T13:30:00'),
+        _punch('b', 'check_out', '2026-11-09T21:30:00'),
+      ]);
+      expect(day['total_hours'], 8.0);
+    });
+
+    test('a pausa batida continua descontando', () {
+      final day = intern([
+        _punch('a', 'check_in', '2026-11-04T12:00:00'),
+        _punch('p', 'break_start', '2026-11-04T15:00:00'),
+        _punch('q', 'break_end', '2026-11-04T16:00:00'),
+        _punch('b', 'check_out', '2026-11-04T19:30:00'),
+      ]);
+      expect(day['total_hours'], 6.5);
+    });
+
+    test('quem nao e estagiario segue com a refeicao automatica', () {
+      final grouped = groupRecordsByWorkDay([
+        _punch('a', 'check_in', '2026-11-04T11:57:43'),
+        _punch('b', 'check_out', '2026-11-04T19:30:00'),
+      ]);
+      final entry = grouped.entries.single;
+      expect(computeWorkDay(entry.key, entry.value, 'employee')['total_hours'],
+          6.5);
+    });
+  });
 }
