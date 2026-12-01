@@ -248,6 +248,23 @@ Rotas que só fazem trabalho bloqueante (Firestore, planilhas) são `def`: o
 FastAPI as roda no thread pool e o servidor não para enquanto o Firestore
 responde.
 
+### Equipe de campo do dia (01/12/2026)
+O admin marca, para cada pessoa da equipe de campo (não estagiário, não
+admin/gestor, ativo) e cada dia, o **projeto**, **FOLGA** ou **Outro**. Tela
+`screens/field_day_screen.dart`, aberta pela notificação das 09:00, pelo sino
+ou pelo botão "Equipe de campo do dia" na aba Resumo da Gestão: quem não bateu
+ponto vem primeiro; quem bateu (e as diárias) vem com o último projeto
+(`users.field_last_project`); quem não bateu em fim de semana ou feriado vem
+com FOLGA sugerida. Nada grava sem **Salvar**; só `role == 'admin'` grava ou
+limpa (o gestor só vê), com auditoria (`field_day_set`/`field_day_clear`). O
+projeto é digitado e o app sugere os já usados (`utils/field_day.dart`). Tudo
+pelo backend (`/admin/field-days/sheet`, `PUT /admin/field-days`,
+`DELETE /admin/field-days/{uid}/{dia}`, `GET /field-days`,
+`GET /admin/field-days`), sem regra nova no Firestore. O Dash mostra FOLGA no
+calendário e "Projeto: ..." no detalhe do dia; nas Pendências, dia marcado
+FOLGA ou Outro deixa de ser "dia útil sem ponto" (projeto sem batida segue
+pendente).
+
 ## Coleções do Firestore
 
 | Coleção | Conteúdo |
@@ -262,6 +279,9 @@ responde.
 | `adjustment_requests`, `adjustment_conversations` | chat de ajustes com o RH |
 | `signature_documents` | documentos para assinatura (ZapSign) |
 | `system_audits`, `user_audits` | auditoria de ações do admin |
+| `field_days` | equipe de campo do dia (`<uid>_<aaaa-mm-dd>`): `status` (`project`, `folga`, `other`), `project`, `note`, quem marcou |
+| `field_projects` | nomes de projeto já usados (sugestão): `name`, `last_used_at` |
+| `field_day_reminders` | marcador do lembrete das 09:00 (`<aaaa-mm-dd>`), um por dia |
 
 Plano gratuito (Spark: 50 mil leituras/dia). Por isso: consultas com filtro de
 data/tipo, recargas periódicas só com a tela à vista, backup incremental.
@@ -270,6 +290,10 @@ data/tipo, recargas periódicas só com a tela à vista, backup incremental.
 - **Fecha pausas vencidas** a cada 15 min: almoço e janta da equipe de campo
   com 1h, as outras pausas (e as do estagiário) depois de 3h; o retorno fica
   1h depois do início.
+- **Lembrete da equipe de campo** às 09:00 de Brasília, todo dia: o admin
+  recebe quem da equipe de campo ainda não bateu ponto (sino e push, com o
+  link `/?tela=equipe&data=...`). O marcador `field_day_reminders/<dia>`,
+  criado antes do envio, segura a repetição depois de reinício.
 - **Backup**: completo uma vez por semana, incremental nos outros dias (só o
   que mudou nas coleções que crescem), em `backend/data/backups/`, cópia no
   Storage quando disponível e o completo por e-mail cifrado uma vez por

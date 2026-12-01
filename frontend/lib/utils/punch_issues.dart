@@ -102,12 +102,15 @@ String _span(Duration duration) =>
 /// [checkMissingDays]: confere os dias uteis (segunda a sexta, menos feriado
 /// nacional) sem nenhuma batida, de [from] (ou [activeSince], se depois) ate
 /// ontem. Desligue para quem nao bate ponto (modo diaria, gestor que nao bate).
+/// [excusedDays]: dias que o gestor ja explicou na equipe de campo do dia
+/// (FOLGA ou Outro, 01/12/2026): nao viram "dia util sem ponto".
 List<PunchIssue> findPunchIssues(
   Iterable<Map<String, dynamic>> records, {
   required DateTime from,
   required DateTime now,
   bool checkMissingDays = true,
   DateTime? activeSince,
+  Set<DateTime> excusedDays = const {},
 }) {
   final start = _dateOnly(from);
   final issues = <PunchIssue>[];
@@ -288,12 +291,14 @@ List<PunchIssue> findPunchIssues(
         if (DateTime.tryParse(key) case final day?) _dateOnly(day),
     };
     var day = start;
+    final excused = {for (final excusedDay in excusedDays) _dateOnly(excusedDay)};
     final since = activeSince == null ? null : _dateOnly(activeSince);
     if (since != null && since.isAfter(day)) day = since;
     final today = _dateOnly(now);
     for (; day.isBefore(today); day = DateTime(day.year, day.month, day.day + 1)) {
       if (day.weekday > DateTime.friday || isHoliday(day)) continue;
       if (punchedDays.contains(day)) continue;
+      if (excused.contains(day)) continue;
       add(PunchIssueKind.missingDay, day,
           '${DateFormat('dd/MM').format(day)}: nenhuma batida neste dia útil '
           '(falta, folga, atestado ou esqueceu?).');

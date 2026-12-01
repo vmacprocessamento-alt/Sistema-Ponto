@@ -161,6 +161,18 @@ void main() {
     expect([for (final issue in late) issue.at.day], [18, 19]);
   });
 
+  test('dia marcado FOLGA ou Outro nao e pendencia; projeto sem batida e',
+      () {
+    final found = findPunchIssues([
+      _p('a', 'check_in', '2026-11-16T08:00:00'),
+      _p('b', 'check_out', '2026-11-16T17:00:00'),
+    ],
+        from: DateTime(2026, 11, 14),
+        now: DateTime(2026, 11, 23, 9),
+        excusedDays: {DateTime(2026, 11, 17), DateTime(2026, 11, 18)});
+    expect([for (final issue in found) issue.at.day], [19]);
+  });
+
   test('turno da noite conta para o dia seguinte; antes do periodo nao entra',
       () {
     final found = findPunchIssues([

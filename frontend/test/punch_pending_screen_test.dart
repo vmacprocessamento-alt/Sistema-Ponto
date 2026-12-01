@@ -3,6 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ponto_app/screens/punch_pending_screen.dart';
 
 class _FakeSource extends PunchPendingSource {
+  _FakeSource({this.marks = const []});
+
+  /// Marcacoes da equipe de campo do dia (01/12/2026).
+  final List<Map<String, dynamic>> marks;
   final created = <Map<String, dynamic>>[];
   final edited = <Map<String, dynamic>>[];
   final deleted = <String>[];
@@ -37,6 +41,10 @@ class _FakeSource extends PunchPendingSource {
 
   @override
   Future<void> markReviewed(List<String> ids) async => reviewed.addAll(ids);
+
+  @override
+  Future<List<Map<String, dynamic>>> fieldDays(DateTime start, DateTime end) async =>
+      marks;
 
   @override
   Future<List<Map<String, dynamic>>> users() async => [
@@ -77,11 +85,12 @@ class _FakeSource extends PunchPendingSource {
 
 /// Aba Pendencias (15/11/2026) num celular de 360 px.
 void main() {
-  Future<_FakeSource> open(WidgetTester tester, {bool admin = true}) async {
+  Future<_FakeSource> open(WidgetTester tester,
+      {bool admin = true, List<Map<String, dynamic>> marks = const []}) async {
     tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final source = _FakeSource();
+    final source = _FakeSource(marks: marks);
     await tester.pumpWidget(MaterialApp(
       home: PunchPendingScreen(
         isAdmin: admin,
@@ -140,6 +149,23 @@ void main() {
     expect(source.created.first['at'], DateTime(2026, 11, 9, 8));
     expect(source.created.last['at'], DateTime(2026, 11, 9, 17));
     expect(source.created.last['shift'], 'novo1');
+  });
+
+  testWidgets('dia marcado FOLGA sai da lista (01/12/2026)', (tester) async {
+    await open(tester);
+    await tapVisible(tester, find.text('Crysnamurt'));
+    expect(find.textContaining('09/11: nenhuma batida'), findsOneWidget);
+  });
+
+  testWidgets('dia marcado FOLGA nao aparece como dia sem ponto',
+      (tester) async {
+    await open(tester, marks: [
+      {'user_id': 'u2', 'date': '2026-11-09', 'status': 'folga'},
+      // Projeto num dia sem batida segue pendente (nao desculpa).
+      {'user_id': 'u1', 'date': '2026-11-09', 'status': 'project', 'project': 'Obra'},
+    ]);
+    await tapVisible(tester, find.text('Crysnamurt'));
+    expect(find.textContaining('09/11: nenhuma batida'), findsNothing);
   });
 
   testWidgets('gestor fecha turno, mas nao edita nem apaga', (tester) async {

@@ -78,6 +78,11 @@ class PunchPendingSource {
     await ApiService().reviewTimeRecords(ids);
   }
 
+  /// Marcacoes da equipe de campo do dia no periodo (01/12/2026):
+  /// {user_id, date, status, project, note}.
+  Future<List<Map<String, dynamic>>> fieldDays(DateTime start, DateTime end) =>
+      ApiService().getFieldDaysRange(start, end);
+
   static DateTime? _toDate(Object? value) {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
@@ -155,6 +160,24 @@ class _PunchPendingScreenState extends State<PunchPendingScreen> {
         final uid = record['user_id']?.toString();
         if (uid != null) byUser.putIfAbsent(uid, () => []).add(record);
       }
+      // Dia que o gestor marcou como FOLGA ou Outro nao e "dia sem ponto".
+      // Projeto sem batida segue pendente. Sem as marcacoes, a aba funciona
+      // como antes.
+      final excused = <String, Set<DateTime>>{};
+      try {
+        for (final mark in await _source.fieldDays(from, now)) {
+          final uid = mark['user_id']?.toString();
+          final day = DateTime.tryParse(mark['date']?.toString() ?? '');
+          if (uid == null ||
+              day == null ||
+              (mark['status'] != 'folga' && mark['status'] != 'other')) {
+            continue;
+          }
+          excused.putIfAbsent(uid, () => {}).add(day);
+        }
+      } catch (e) {
+        debugPrint('Marcacoes da equipe de campo indisponiveis: $e');
+      }
       final people = <_PersonIssues>[];
       var clean = 0;
       for (final user in await _source.users()) {
@@ -170,6 +193,7 @@ class _PunchPendingScreenState extends State<PunchPendingScreen> {
           from: from,
           now: now,
           activeSince: user['created_at'] as DateTime?,
+          excusedDays: excused[uid] ?? const {},
         );
         if (issues.isEmpty) {
           clean++;
