@@ -38,8 +38,8 @@ docker compose ps
 log "Testes locais"
 curl -fsS http://127.0.0.1:8000/health
 echo
-curl -fsS http://127.0.0.1:8080/access/unlock | grep -q "Palavra-chave"
-echo "pagina de acesso ok"
+curl -fsS http://127.0.0.1:8080/ | grep -q "<title>VMac Ponto</title>"
+echo "app ok"
 if ss -ltn | grep -E '0\.0\.0\.0:(8000|8080)|\[::\]:(8000|8080)'; then
   echo "ERRO: porta aberta para a internet"; exit 1
 fi

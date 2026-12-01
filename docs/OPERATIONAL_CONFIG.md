@@ -16,7 +16,6 @@ FIREBASE_SERVICE_ACCOUNT_PATH=/caminho/service-account.json
 # or FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account",...}
 FIREBASE_WEB_API_KEY=opcional-para-validacao-rest
 MAIL_PASSWORD=senha-de-app-do-google
-SHARED_ACCESS_TOKEN=token-para-gate-web
 ZAPSIGN_API_TOKEN=token-da-zapsign
 ZAPSIGN_API_BASE_URL=https://api.zapsign.com.br/api/v1
 ZAPSIGN_APP_URL=https://app.zapsign.com.br/verificar

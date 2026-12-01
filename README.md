@@ -7,8 +7,8 @@ backend FastAPI. Não há mais app Android (APK).
 ## 📋 Funcionalidades
 
 - **Acesso:** login por CPF e senha; o admin cadastra a pessoa com a senha
-  padrão 123456, trocada no primeiro acesso. Palavra-chave da empresa
-  no site.
+  padrão 123456, trocada no primeiro acesso. Sem palavra-chave no site
+  desde 01/12/2026.
 - **Ponto:** entrada, até duas pausas e saída, com localização. Online vale a
   hora do servidor; sem internet a batida fica no aparelho e é enviada quando
   a rede volta (até 7 dias). Turno que vira o dia, "esqueci a saída" e pausa
@@ -74,8 +74,7 @@ python main.py                # http://localhost:8000
 
 Variáveis em `backend/.env` (fora do Git): `FIREBASE_PROJECT_ID`,
 `FIREBASE_SERVICE_ACCOUNT_PATH` (ou `FIREBASE_SERVICE_ACCOUNT_JSON`),
-`FIREBASE_WEB_API_KEY`, `SECRET_KEY`, `SHARED_ACCESS_TOKEN` (palavra-chave do
-site), `MAIL_PASSWORD`, `BACKUP_ZIP_PASSWORD`, `ALLOWED_ORIGINS`,
+`FIREBASE_WEB_API_KEY`, `SECRET_KEY`, `MAIL_PASSWORD`, `BACKUP_ZIP_PASSWORD`, `ALLOWED_ORIGINS`,
 `ENABLE_API_DOCS`. Sem credencial do Firebase Admin as rotas que usam o
 Firestore respondem 503.
 

@@ -25,7 +25,7 @@ from openpyxl.styles import Alignment, Font, Border, Side
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi_mail import FastMail, MessageSchema, ConnectionConfig, MessageType
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
@@ -81,8 +81,6 @@ ZAPSIGN_APP_URL = os.getenv(
 ZAPSIGN_WEBHOOK_SECRET = os.getenv("ZAPSIGN_WEBHOOK_SECRET", "")
 DATABASE_PATH = os.getenv("DATABASE_PATH", "/app/data/ponto.db")
 FIREBASE_WEB_API_KEY = os.getenv("FIREBASE_WEB_API_KEY", "")
-SHARED_ACCESS_TOKEN = os.getenv("SHARED_ACCESS_TOKEN", "")
-SHARED_ACCESS_COOKIE = "ponto_access"
 ENABLE_API_DOCS = os.getenv("ENABLE_API_DOCS", "false").strip().lower() in {
     "1",
     "true",
@@ -169,94 +167,9 @@ async def health():
     return {"status": "ok"}
 
 
-def _normalize_access_key(value: str) -> str:
-    """Palavra-chave sem diferenca de maiuscula/minuscula nem espacos nas
-    pontas: o pessoal digita no celular, muitas vezes com corretor ligado."""
-    return (value or "").strip().lower()
-
-
-def _access_key_matches(value: str) -> bool:
-    expected = _normalize_access_key(SHARED_ACCESS_TOKEN)
-    return bool(expected) and secrets.compare_digest(
-        _normalize_access_key(value).encode("utf-8"), expected.encode("utf-8")
-    )
-
-
-def _shared_access_cookie_value() -> str:
-    """Returns a signed value without exposing the shared access token."""
-    return hmac.new(
-        SECRET_KEY.encode("utf-8"),
-        _normalize_access_key(SHARED_ACCESS_TOKEN).encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-
-
-def _safe_redirect_path(path: str) -> str:
-    return path if path.startswith("/") and not path.startswith("//") else "/"
-
-
-# Desbloqueio vale 1 ano no aparelho: o pessoal nao deveria ter de digitar
-# a palavra-chave de novo todo mes.
-_ACCESS_COOKIE_MAX_AGE = 60 * 60 * 24 * 365
-
-
-def _unlocked_redirect(next_path: str) -> RedirectResponse:
-    response = RedirectResponse(url=_safe_redirect_path(next_path), status_code=303)
-    response.set_cookie(
-        key=SHARED_ACCESS_COOKIE,
-        value=_shared_access_cookie_value(),
-        max_age=_ACCESS_COOKIE_MAX_AGE,
-        secure=True,
-        httponly=True,
-        samesite="lax",
-    )
-    return response
-
-
-def _access_page(next_path: str, error: bool = False) -> str:
-    safe_next = html.escape(_safe_redirect_path(next_path), quote=True)
-    error_html = (
-        '<p class="erro">Palavra-chave errada. Confira e tente de novo.</p>'
-        if error
-        else ""
-    )
-    return f"""<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Acesso ao Ponto</title><style>
-body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f5f5;font-family:Arial,sans-serif;color:#18212b}}
-main{{width:min(360px,calc(100% - 48px));background:#fff;padding:32px;border-radius:14px;box-shadow:0 12px 32px #0002}}
-h1{{margin:0 0 10px;font-size:24px;color:#8B0000}}p{{margin:0 0 20px;color:#52606d;line-height:1.45;font-size:17px}}
-.erro{{color:#b00020;font-weight:bold}}label{{display:block;font-weight:600;margin-bottom:8px;font-size:17px}}
-input{{box-sizing:border-box;width:100%;padding:14px;border:2px solid #b8c2cc;border-radius:10px;font-size:20px}}
-button{{width:100%;margin-top:16px;padding:16px;border:0;border-radius:10px;background:#8B0000;color:#fff;font-size:19px;font-weight:700;cursor:pointer}}
-</style></head><body><main><h1>Ponto VMac</h1><p>Digite a palavra-chave da empresa. Isso so e pedido uma vez neste celular.</p>{error_html}
-<form method="post" action="/access/login"><input type="hidden" name="next" value="{safe_next}"><label for="token">Palavra-chave</label><input id="token" name="token" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus required><button type="submit">Entrar</button></form>
-</main></body></html>"""
-
-
-@app.get("/access/unlock", response_class=HTMLResponse)
-async def access_unlock_form(next: str = "/", k: str = ""):
-    # Link pronto (WhatsApp / QR Code): /access/unlock?k=<palavra-chave>
-    # libera o aparelho sem digitar nada.
-    if k and _access_key_matches(k):
-        return _unlocked_redirect(next)
-    return HTMLResponse(_access_page(next, error=bool(k)))
-
-
-@app.post("/access/login")
-async def access_unlock(token: str = Form(...), next: str = Form("/")):
-    if not _access_key_matches(token):
-        return HTMLResponse(_access_page(next, error=True), status_code=401)
-    return _unlocked_redirect(next)
-
-
-@app.get("/access/check")
-async def access_check(request: Request):
-    is_authorized = SHARED_ACCESS_TOKEN and secrets.compare_digest(
-        request.cookies.get(SHARED_ACCESS_COOKIE, ""),
-        _shared_access_cookie_value(),
-    )
-    return Response(status_code=204 if is_authorized else 401)
+# Sem palavra-chave do site (01/12/2026): o gate (/access/unlock e o cookie
+# conferido pelo nginx) dava trabalho para entrar e saiu. O acesso e so o
+# login por CPF e senha.
 
 # CORS
 app.add_middleware(
