@@ -73,6 +73,26 @@ class _Row {
   final TextEditingController note;
   final FocusNode focus = FocusNode();
 
+  /// O que esta escolhido na tela agora (null: nada).
+  FieldDayMark? get current => status == null
+      ? null
+      : FieldDayMark(status!,
+          project: status == FieldDayStatus.project
+              ? project.text.trim()
+              : null,
+          note: status == FieldDayStatus.other ? note.text.trim() : null);
+
+  /// Ja gravado e sem mudanca na tela.
+  bool get isSaved {
+    final now = current;
+    final mark = saved;
+    return mark != null &&
+        now != null &&
+        now.status == mark.status &&
+        (now.project ?? '') == (mark.project ?? '') &&
+        (now.note ?? '') == (mark.note ?? '');
+  }
+
   void dispose() {
     project.dispose();
     note.dispose();
@@ -206,9 +226,10 @@ class _FieldDayScreenState extends State<FieldDayScreen> {
       _message('Escreva o motivo em Outro.');
       return;
     }
+    // So o que e novo ou mudou: quem ja esta salvo e igual nao e regravado.
     final items = <Map<String, dynamic>>[
       for (final row in _rows)
-        if (row.status != null)
+        if (row.status != null && !row.isSaved)
           {
             'user_id': row.userId,
             'status': row.status!.wire,
@@ -219,7 +240,7 @@ class _FieldDayScreenState extends State<FieldDayScreen> {
           },
     ];
     if (items.isEmpty) {
-      _message('Nada marcado para salvar.');
+      _message('Nada novo para salvar.');
       return;
     }
     setState(() => _saving = true);
@@ -291,6 +312,11 @@ class _FieldDayScreenState extends State<FieldDayScreen> {
               ],
             ),
           ),
+          if (!_loading && _error == null && _rows.isNotEmpty)
+            Text(
+                'Salvos: ${_rows.where((row) => row.isSaved).length} '
+                'de ${_rows.length}',
+                style: const TextStyle(fontSize: 12, color: Colors.grey)),
           Expanded(child: _body()),
         ],
       ),
@@ -366,9 +392,29 @@ class _FieldDayScreenState extends State<FieldDayScreen> {
       'daily' => 'diária',
       _ => 'sem ponto',
     };
+    // Estado da linha: salvo (verde), alterado ou so escolhido/sugerido e
+    // ainda nao gravado (laranja), ou nada (sem selo).
+    final (badge, badgeColor) = row.isSaved
+        ? ('Salvo', Colors.green.shade700)
+        : row.saved != null
+            ? ('Alterado, falta salvar', Colors.orange.shade800)
+            : row.status != null
+                ? ('Falta salvar', Colors.orange.shade800)
+                : (null, null);
+    final surface = Theme.of(context).cardColor;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      color: row.section == 'missing' ? _wine.withValues(alpha: 0.06) : null,
+      // Tom vinho claro e opaco: o translucido ficava cinza escuro.
+      color: row.section == 'missing'
+          ? Color.alphaBlend(_wine.withValues(alpha: 0.07), surface)
+          : surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+            color: row.isSaved
+                ? Colors.green.shade400
+                : Colors.grey.withValues(alpha: 0.25)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -380,14 +426,37 @@ class _FieldDayScreenState extends State<FieldDayScreen> {
                   child: Text(row.name,
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                 ),
-                Text(info,
-                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
                 if (_canEdit && row.saved != null)
                   TextButton(
                     key: Key('limpar-${row.userId}'),
                     onPressed: () => _clear(row),
                     child: const Text('Limpar'),
                   ),
+              ],
+            ),
+            // Selo e horario numa linha propria: no celular nao cabiam ao
+            // lado do nome.
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (badge != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (row.isSaved)
+                        Icon(Icons.check_circle, size: 16, color: badgeColor),
+                      if (row.isSaved) const SizedBox(width: 4),
+                      Text(badge,
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: badgeColor)),
+                    ],
+                  ),
+                Text(info,
+                    style:
+                        TextStyle(fontSize: 12, color: Colors.grey.shade700)),
               ],
             ),
             const SizedBox(height: 8),
@@ -412,7 +481,16 @@ class _FieldDayScreenState extends State<FieldDayScreen> {
                       ? (_) => _choose(row, FieldDayStatus.other)
                       : null,
                 ),
-                SizedBox(width: 240, child: _projectField(row)),
+                // Largo o bastante para o nome inteiro do projeto, sem passar
+                // da largura do celular.
+                LayoutBuilder(
+                  builder: (context, constraints) => SizedBox(
+                    width: constraints.maxWidth < 420
+                        ? constraints.maxWidth
+                        : 420,
+                    child: _projectField(row),
+                  ),
+                ),
               ],
             ),
             if (row.status == FieldDayStatus.other)
@@ -422,6 +500,7 @@ class _FieldDayScreenState extends State<FieldDayScreen> {
                   key: Key('outro-texto-${row.userId}'),
                   controller: row.note,
                   enabled: _canEdit,
+                  onChanged: (_) => setState(() {}),
                   maxLength: 120,
                   decoration: const InputDecoration(
                       isDense: true,
@@ -455,7 +534,7 @@ class _FieldDayScreenState extends State<FieldDayScreen> {
         child: Material(
           elevation: 4,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 240, maxHeight: 240),
+            constraints: const BoxConstraints(maxWidth: 420, maxHeight: 240),
             child: ListView(
               padding: EdgeInsets.zero,
               shrinkWrap: true,

@@ -17,6 +17,18 @@ class _FakeSource extends FieldDaySource {
   @override
   Future<int> save(DateTime day, List<Map<String, dynamic>> items) async {
     saved.addAll(items);
+    // Como o backend: a marcacao gravada volta na proxima leitura da tela.
+    for (final item in items) {
+      for (final person in data['people'] as List) {
+        if (person['user_id'] == item['user_id']) {
+          person['mark'] = {
+            'status': item['status'],
+            'project': item['project'],
+            'note': item['note'],
+          };
+        }
+      }
+    }
     return items.length;
   }
 
@@ -120,5 +132,55 @@ void main() {
     final today = DateTime.now();
     expect(fieldDayFromUrl(Uri.parse('https://x/?tela=equipe&data=xx')),
         DateTime(today.year, today.month, today.day));
+  });
+
+  testWidgets('depois de salvar mostra Salvo e continua editavel (01/12/2026)',
+      (tester) async {
+    final source = _FakeSource(_sheet());
+    await open(tester, source);
+    expect(find.text('Salvos: 0 de 2'), findsOneWidget);
+    // A sugestao do projeto ainda nao foi gravada.
+    expect(find.text('Falta salvar'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('folga-f2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('salvar')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Salvos: 2 de 2'), findsOneWidget);
+    expect(find.text('Salvo'), findsNWidgets(2));
+    expect(find.text('Falta salvar'), findsNothing);
+
+    // Mudar o que ja foi salvo: avisa e grava so essa linha.
+    source.saved.clear();
+    await tester.tap(find.byKey(const Key('outro-f2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Alterado, falta salvar'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('outro-texto-f2')), 'Atestado');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('salvar')));
+    await tester.pumpAndSettle();
+    expect(source.saved, [
+      {'user_id': 'f2', 'status': 'other', 'note': 'Atestado'},
+    ]);
+  });
+
+  testWidgets('cabe num celular de 360 px', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: FieldDayScreen(
+        day: DateTime(2026, 12, 2),
+        source: _FakeSource(_sheet(almirMark: {'status': 'folga'})),
+        now: () => DateTime(2026, 12, 2, 9),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    // Muda a linha salva: o selo mais longo ("Alterado, falta salvar").
+    await tester.tap(find.byKey(const Key('outro-f2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Alterado, falta salvar'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
