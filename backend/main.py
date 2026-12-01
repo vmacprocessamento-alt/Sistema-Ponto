@@ -1922,6 +1922,11 @@ def _send_field_day_reminder(now: datetime) -> bool:
         return False
     day = now.date()
     db = get_firestore_admin()
+    marker = db.collection("field_day_reminders").document(day.isoformat())
+    # Ja saiu: uma leitura so. Sem isso cada rodada (a cada 5 min ate a
+    # meia-noite) relia a equipe e os pontos do dia: ~23 mil leituras/dia.
+    if marker.get().exists:
+        return False
     punched = _punched_user_ids(db, day)
     missing = [
         (str(user.get("name") or "").split() or ["?"])[0]
@@ -1929,7 +1934,7 @@ def _send_field_day_reminder(now: datetime) -> bool:
         if user.get("daily_mode") is not True and user["id"] not in punched
     ]
     try:
-        db.collection("field_day_reminders").document(day.isoformat()).create({
+        marker.create({
             "missing": missing,
             "sent_at": now.isoformat(),
         })
@@ -4594,10 +4599,15 @@ def _field_day_id(user_id: str, day: date) -> str:
     return f"{user_id}_{day.isoformat()}"
 
 def _project_key(name: str) -> str:
-    """Chave do projeto sem maiuscula, acento nem espaco repetido."""
+    """Chave do projeto sem maiuscula, acento nem espaco repetido. "/" vira
+    separador (no Firestore ele abre um caminho e o Salvar dava erro no meio);
+    o que o Firestore nao aceita como id (".", "..", "__x__") vira um resumo."""
     plain = unicodedata.normalize("NFKD", name.strip().lower())
     plain = "".join(ch for ch in plain if not unicodedata.combining(ch))
-    return "-".join(plain.split())[:100]
+    key = "-".join(plain.replace("/", " ").split())[:100]
+    if not key.strip(".") or (key.startswith("__") and key.endswith("__")):
+        key = "p-" + hashlib.sha1(name.strip().lower().encode("utf-8")).hexdigest()[:16]
+    return key
 
 def _field_mark(data: Optional[dict]) -> Optional[dict]:
     if not data:
@@ -4725,7 +4735,13 @@ def save_field_days_endpoint(payload: FieldDaySaveRequest, admin=Depends(require
             db.collection("field_projects").document(_project_key(mark["project"])).set({
                 "name": mark["project"], "last_used_at": now_text,
             })
-            db.collection("users").document(user["id"]).update({"field_last_project": mark["project"]})
+            # A sugestao e o projeto do dia mais recente: corrigir um dia
+            # antigo nao troca a do dia seguinte.
+            if day.isoformat() >= str(user.get("field_last_project_date") or ""):
+                db.collection("users").document(user["id"]).update({
+                    "field_last_project": mark["project"],
+                    "field_last_project_date": day.isoformat(),
+                })
         _field_day_audit(db, "field_day_set", admin, user["id"], day, before, mark)
     return {"saved": len(checked)}
 
@@ -4741,7 +4757,26 @@ def clear_field_day_endpoint(user_id: str, date: str, admin=Depends(require_admi
         raise HTTPException(status_code=404, detail="Nao ha marcacao nesse dia.")
     ref.delete()
     _field_day_audit(db, "field_day_clear", admin, user_id.strip(), day, before, None)
+    _refresh_last_project(db, user_id.strip(), day)
     return {"status": "deleted"}
+
+_FIELD_LAST_PROJECT_LOOKBACK = 14
+
+def _refresh_last_project(db, user_id: str, cleared: date) -> None:
+    """Limpar a marcacao que era a sugestao: volta ao projeto do dia anterior
+    mais recente (ate 14 dias), ou fica sem sugestao."""
+    user_ref = db.collection("users").document(user_id)
+    snapshot = user_ref.get()
+    user = (snapshot.to_dict() or {}) if snapshot.exists else {}
+    if str(user.get("field_last_project_date") or "") != cleared.isoformat():
+        return
+    for back in range(1, _FIELD_LAST_PROJECT_LOOKBACK + 1):
+        day = cleared - timedelta(days=back)
+        mark = db.collection("field_days").document(_field_day_id(user_id, day)).get().to_dict()
+        if mark and mark.get("status") == "project" and mark.get("project"):
+            user_ref.update({"field_last_project": mark["project"], "field_last_project_date": day.isoformat()})
+            return
+    user_ref.update({"field_last_project": None, "field_last_project_date": None})
 
 @app.get("/field-days")
 def field_days_endpoint(user_id: str, start: str, end: str, user=Depends(require_authenticated_user)):

@@ -2615,5 +2615,37 @@ class FieldDayTest(unittest.TestCase):
         self.assertEqual(self.pushes[0][2], "9 não bateram ponto: Almir, Pessoa0, Pessoa1, Pessoa2, "
                                             "Pessoa3, Pessoa4 e mais 3. Toque para marcar.")
 
+    def test_reminder_reads_almost_nothing_after_it_went_out(self):
+        # Revisao final: depois das 09:00 cada rodada (a cada 5 min) relia a
+        # equipe e os pontos do dia antes de ver que o lembrete ja tinha saido.
+        self.assertTrue(main._send_field_day_reminder(datetime(2026, 12, 2, 9, 0)))
+        with mock.patch.object(main, "_field_team", side_effect=AssertionError("leu a equipe")), \
+                mock.patch.object(main, "_punched_user_ids", side_effect=AssertionError("leu os pontos")):
+            self.assertFalse(main._send_field_day_reminder(datetime(2026, 12, 2, 9, 5)))
+
+    def test_project_key_is_a_valid_document_id(self):
+        # "/" no nome virava caminho no Firestore e o Salvar dava erro no meio.
+        self.assertEqual(main._project_key("Lote 3/4"), "lote-3-4")
+        for name in ("..", ".", "__x__", "///"):
+            key = main._project_key(name)
+            self.assertTrue(key.startswith("p-"), (name, key))
+            self.assertNotIn("/", key)
+        self.save([{"user_id": "f1", "status": "project", "project": "Lote 3/4"}])
+        self.assertIn("lote-3-4", self.db.store["field_projects"])
+
+    def test_last_project_follows_the_latest_day(self):
+        # Corrigir um dia antigo nao troca a sugestao do dia seguinte.
+        self.save([{"user_id": "f1", "status": "project", "project": "Obra Nova"}], day="2026-12-02")
+        self.save([{"user_id": "f1", "status": "project", "project": "Obra Velha"}], day="2026-11-25")
+        self.assertEqual(self.db.store["users"]["f1"]["field_last_project"], "Obra Nova")
+
+    def test_clear_recomputes_the_last_project(self):
+        self.save([{"user_id": "f1", "status": "project", "project": "Obra A"}], day="2026-11-30")
+        self.save([{"user_id": "f1", "status": "project", "project": "Obra Errada"}], day="2026-12-02")
+        main.clear_field_day_endpoint("f1", "2026-12-02", self.admin)
+        self.assertEqual(self.db.store["users"]["f1"]["field_last_project"], "Obra A")
+        main.clear_field_day_endpoint("f1", "2026-11-30", self.admin)
+        self.assertFalse(self.db.store["users"]["f1"].get("field_last_project"))
+
 if __name__ == "__main__":
     unittest.main()
