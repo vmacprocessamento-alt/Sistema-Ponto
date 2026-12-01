@@ -2591,5 +2591,29 @@ class FieldDayTest(unittest.TestCase):
         self.assertEqual(main.admin_field_days_endpoint("2026-11-29", "2026-12-28", self.admin)["days"], [])
         self.assertEqual(self.status_of(main.clear_field_day_endpoint, "f1", "2026-12-02", self.manager)[0], 403)
 
+    def test_reminder_at_nine_once_a_day(self):
+        self.assertFalse(main._send_field_day_reminder(datetime(2026, 12, 2, 8, 59)))
+        self.assertTrue(main._send_field_day_reminder(datetime(2026, 12, 2, 9, 0)))
+        [(uid, title, body, data)] = self.pushes
+        self.assertEqual((uid, title), ("a1", "Equipe de campo hoje (02/12)"))
+        self.assertEqual(body, "1 não bateu ponto: Almir. Toque para marcar.")
+        self.assertEqual(data, {"type": "field_day", "date": "2026-12-02", "url": "/?tela=equipe&data=2026-12-02"})
+        self.assertEqual(self.notes, [("a1", "field_day", "2026-12-02")])
+        # Reinicio do servidor as 11:00 do mesmo dia: nao repete.
+        self.assertFalse(main._send_field_day_reminder(datetime(2026, 12, 2, 11, 0)))
+        self.assertEqual(len(self.pushes), 1)
+
+    def test_reminder_counts_the_night_exit_and_all_punched(self):
+        self.add_punch("f2", "check_out", "2026-12-02T07:00:00")
+        self.assertTrue(main._send_field_day_reminder(datetime(2026, 12, 2, 9, 5)))
+        self.assertEqual(self.pushes[0][2], "Todos bateram ponto. Toque para marcar os projetos.")
+
+    def test_reminder_lists_at_most_six_names(self):
+        for n in range(8):
+            self.db.store["users"][f"z{n}"] = {"name": f"Pessoa{n} Silva", "role": "employee"}
+        main._send_field_day_reminder(datetime(2026, 12, 2, 9, 0))
+        self.assertEqual(self.pushes[0][2], "9 não bateram ponto: Almir, Pessoa0, Pessoa1, Pessoa2, "
+                                            "Pessoa3, Pessoa4 e mais 3. Toque para marcar.")
+
 if __name__ == "__main__":
     unittest.main()

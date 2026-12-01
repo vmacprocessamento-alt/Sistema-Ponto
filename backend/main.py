@@ -138,10 +138,15 @@ SUMMARY_START_COL = 2
 @asynccontextmanager
 async def _lifespan(_app):
     """Sobe com o servidor: tabela local das assinaturas e os jobs de fundo
-    (fechar pausas vencidas, backup). Desce fechando os clientes HTTP. As
+    (fechar pausas vencidas, backup, lembrete da equipe de campo). Desce
+    fechando os clientes HTTP. As
     funcoes ficam mais abaixo; o nome so e resolvido quando o servidor sobe."""
     init_signature_documents_table()
-    jobs = [asyncio.create_task(_auto_close_breaks_loop()), asyncio.create_task(_backup_loop())]
+    jobs = [
+        asyncio.create_task(_auto_close_breaks_loop()),
+        asyncio.create_task(_backup_loop()),
+        asyncio.create_task(_field_day_reminder_loop()),
+    ]
     try:
         yield
     finally:
@@ -1890,6 +1895,64 @@ def _run_auto_close_breaks(window: timedelta = _AUTO_CLOSE_WINDOW) -> bool:
         except Exception as exc:
             print(f"[auto-close] falha ao fechar pausa de {uid}: {exc}")
     return True
+
+# --- JOB: lembrete da equipe de campo as 09:00 (01/12/2026) ---
+# Todo dia (sabado, domingo e feriado inclusive) o admin recebe quem da equipe
+# de campo ainda nao bateu ponto, para marcar FOLGA ou o projeto
+# (field_day_sheet_endpoint). O marcador do dia, criado antes do envio, segura
+# a repeticao depois de reinicio ou com duas instancias.
+
+_FIELD_REMINDER_HOUR = 9
+_FIELD_REMINDER_INTERVAL_SECONDS = 300
+_FIELD_REMINDER_MAX_NAMES = 6
+
+def _field_reminder_body(names: List[str]) -> str:
+    if not names:
+        return "Todos bateram ponto. Toque para marcar os projetos."
+    shown = ", ".join(names[:_FIELD_REMINDER_MAX_NAMES])
+    if len(names) > _FIELD_REMINDER_MAX_NAMES:
+        shown += f" e mais {len(names) - _FIELD_REMINDER_MAX_NAMES}"
+    verb = "não bateu ponto" if len(names) == 1 else "não bateram ponto"
+    return f"{len(names)} {verb}: {shown}. Toque para marcar."
+
+def _send_field_day_reminder(now: datetime) -> bool:
+    """Manda o lembrete do dia de [now] (hora de Brasilia) a partir das 09:00,
+    uma vez so. True quando enviou."""
+    if now.hour < _FIELD_REMINDER_HOUR:
+        return False
+    day = now.date()
+    db = get_firestore_admin()
+    punched = _punched_user_ids(db, day)
+    missing = [
+        (str(user.get("name") or "").split() or ["?"])[0]
+        for user in _field_team(db)
+        if user.get("daily_mode") is not True and user["id"] not in punched
+    ]
+    try:
+        db.collection("field_day_reminders").document(day.isoformat()).create({
+            "missing": missing,
+            "sent_at": now.isoformat(),
+        })
+    except AlreadyExists:
+        return False
+    title = f"Equipe de campo hoje ({day.strftime('%d/%m')})"
+    body = _field_reminder_body(missing)
+    data = {"type": "field_day", "date": day.isoformat(), "url": f"/?tela=equipe&data={day.isoformat()}"}
+    for doc in db.collection("users").where("role", "==", "admin").stream():
+        admin = doc.to_dict() or {}
+        if admin.get("disabled") is True:
+            continue
+        _create_user_notification(db, doc.id, title, body, "field_day", day.isoformat())
+        _send_user_push(doc.id, title, body, data)
+    return True
+
+async def _field_day_reminder_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(_send_field_day_reminder, _local_now())
+        except Exception as exc:
+            print(f"[field-day] lembrete: {exc}")
+        await asyncio.sleep(_FIELD_REMINDER_INTERVAL_SECONDS)
 
 async def _auto_close_breaks_loop() -> None:
     # A primeira rodada sai ja no boot e olha _AUTO_CLOSE_MAX_AGE para tras:
