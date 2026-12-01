@@ -63,4 +63,13 @@ void main() {
     expect(mealClosedTitle(mealDinner), 'Janta encerrada');
     expect(mealClosedTitle(mealLunch), 'Almoço encerrado');
   });
+
+  test('pergunta e aviso antes de abrir a refeicao', () {
+    expect(mealOpenQuestion(mealLunch), 'Abrir o almoço agora?');
+    expect(mealOpenQuestion(mealDinner), 'Abrir a janta agora?');
+    expect(mealOpenWarning(mealLunch, DateTime(2026, 12, 2, 12, 5)),
+        startsWith('O almoço fecha sozinho às 13:05 (1 hora).'));
+    expect(mealOpenWarning(mealDinner, DateTime(2026, 12, 2, 23, 30)),
+        startsWith('A janta fecha sozinha às 00:30 (1 hora).'));
+  });
 }

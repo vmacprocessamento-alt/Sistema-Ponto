@@ -39,6 +39,22 @@ const Set<String> meals = {mealLunch, mealDinner};
 /// Nome da refeicao para a tela.
 String mealName(String meal) => meal == mealDinner ? 'Janta' : 'Almoço';
 
+/// Pergunta antes de abrir a refeicao: "Abrir o almoço agora?".
+String mealOpenQuestion(String meal) =>
+    meal == mealDinner ? 'Abrir a janta agora?' : 'Abrir o almoço agora?';
+
+/// O aviso da pergunta: fecha sozinha com 1h e nao da para voltar antes.
+String mealOpenWarning(String meal, DateTime at) {
+  final until = at.add(lunchBreakMinimum);
+  final hh = until.hour.toString().padLeft(2, '0');
+  final mm = until.minute.toString().padLeft(2, '0');
+  return meal == mealDinner
+      ? 'A janta fecha sozinha às $hh:$mm (1 hora). Não dá para voltar antes '
+          'nem cancelar depois de abrir.'
+      : 'O almoço fecha sozinho às $hh:$mm (1 hora). Não dá para voltar antes '
+          'nem cancelar depois de abrir.';
+}
+
 /// "Almoço encerrado" / "Janta encerrada".
 String mealClosedTitle(String meal) =>
     meal == mealDinner ? 'Janta encerrada' : 'Almoço encerrado';

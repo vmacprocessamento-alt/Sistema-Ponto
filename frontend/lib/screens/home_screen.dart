@@ -1014,14 +1014,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // punch_confirm_dialog.dart), menos a saida do turno de outro dia, ja
     // confirmada no aviso acima (_confirmCarriedShiftExit).
     if (!(type == 'check_out' && _carriedOpenShiftStart != null)) {
+      // Almoco e janta: pergunta direta, com o aviso de que fecha sozinha
+      // com 1h (lunch_break.dart).
+      final isMeal = meal != null && meals.contains(meal);
       final confirmed = await confirmPunch(
         context,
         label: _getRecordLabel(type, meal: meal),
         at: tappedAt,
-        warning: type == 'check_in' && _closedShiftToday
-            ? 'Você já encerrou um turno hoje. Confirme só se está '
-                'começando um novo turno agora.'
-            : null,
+        title: isMeal ? mealOpenQuestion(meal) : null,
+        confirmLabel: isMeal ? 'Abrir ${mealName(meal).toLowerCase()}' : null,
+        warning: isMeal
+            ? mealOpenWarning(meal, tappedAt)
+            : type == 'check_in' && _closedShiftToday
+                ? 'Você já encerrou um turno hoje. Confirme só se está '
+                    'começando um novo turno agora.'
+                : null,
       );
       if (!mounted) return;
       if (!confirmed) {

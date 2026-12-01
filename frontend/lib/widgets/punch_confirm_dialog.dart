@@ -7,11 +7,15 @@ import 'package:intl/intl.dart';
 /// tipo e a hora bem visiveis. True = confirmou.
 ///
 /// [warning]: aviso extra em destaque (ex.: ja encerrou um turno hoje).
+/// [title] e [confirmLabel]: a pergunta e o botao, quando "Registrar X?" nao
+/// diz o bastante (almoco e janta: "Abrir o almoço agora?").
 Future<bool> confirmPunch(
   BuildContext context, {
   required String label,
   required DateTime at,
   String? warning,
+  String? title,
+  String? confirmLabel,
 }) async {
   const wine = Color(0xFF8B0000);
   String day;
@@ -24,7 +28,7 @@ Future<bool> confirmPunch(
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text('Registrar $label?', textAlign: TextAlign.center),
+      title: Text(title ?? 'Registrar $label?', textAlign: TextAlign.center),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -64,7 +68,7 @@ Future<bool> confirmPunch(
         ElevatedButton(
           onPressed: () => Navigator.pop(context, true),
           style: ElevatedButton.styleFrom(backgroundColor: wine),
-          child: Text('Confirmar $label',
+          child: Text(confirmLabel ?? 'Confirmar $label',
               style: const TextStyle(color: Colors.white)),
         ),
       ],

@@ -55,4 +55,30 @@ void main() {
     await open(tester, warning: 'Você já encerrou um turno hoje.');
     expect(find.text('Você já encerrou um turno hoje.'), findsOneWidget);
   });
+
+  testWidgets('almoco: pergunta se quer abrir e avisa que fecha sozinho',
+      (tester) async {
+    bool? result;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => result = await confirmPunch(context,
+              label: 'Almoço (início)',
+              at: DateTime(2026, 12, 2, 12, 5),
+              title: 'Abrir o almoço agora?',
+              confirmLabel: 'Abrir almoço',
+              warning: 'O almoço fecha sozinho às 13:05 (1 hora).'),
+          child: const Text('bater'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('bater'));
+    await tester.pumpAndSettle();
+    expect(find.text('Abrir o almoço agora?'), findsOneWidget);
+    expect(find.text('O almoço fecha sozinho às 13:05 (1 hora).'),
+        findsOneWidget);
+    await tester.tap(find.text('Abrir almoço'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+  });
 }
