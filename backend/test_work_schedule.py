@@ -1746,6 +1746,8 @@ class CpfAccessTest(unittest.TestCase):
         self.db = _FakeDb()
         self.auth = _FakeAuth()
         self.passwords_ok = {}
+        # O SERVER_TIMESTAMP gravado: a hora de agora, como o Admin SDK le.
+        self.ts = datetime.now(timezone.utc)
         main._login_failures.clear()
         main._cpf_digits_backfilled.clear()
         patcher = mock.patch.object(main, "_temporary_password", lambda: TEMP_PASSWORD)
@@ -1760,7 +1762,7 @@ class CpfAccessTest(unittest.TestCase):
 
         patches = [
             mock.patch.object(main, "get_firestore_admin", return_value=self.db),
-            mock.patch.object(main, "firestore", types.SimpleNamespace(SERVER_TIMESTAMP="ts")),
+            mock.patch.object(main, "firestore", types.SimpleNamespace(SERVER_TIMESTAMP=self.ts)),
             mock.patch.object(main, "firebase_auth", self.auth),
             mock.patch.object(main, "_check_firebase_password", check_password),
         ]
@@ -1848,7 +1850,7 @@ class CpfAccessTest(unittest.TestCase):
         self.assertEqual((profile["login_failed_reason"], profile["login_failed_count"]), ("senha incorreta", 2))
         self.login(VALID_CPF, TEMP_PASSWORD)
         profile = self.db.store["users"][uid]
-        self.assertEqual((profile["last_login_at"], profile["login_failed_count"]), ("ts", 0))
+        self.assertEqual((profile["last_login_at"], profile["login_failed_count"]), (self.ts, 0))
         self.auth.accounts[uid]["disabled"] = True
         self.status_of(self.login, VALID_CPF, TEMP_PASSWORD)
         self.assertEqual(self.db.store["users"][uid]["login_failed_reason"], "conta desativada")
@@ -1867,7 +1869,7 @@ class CpfAccessTest(unittest.TestCase):
         with mock.patch.object(main, "_send_user_push", lambda uid_, *args, **kwargs: pushes.append(uid_)):
             reply = self.help("529.982.247-25")
             self.assertEqual(reply, main._PASSWORD_HELP_REPLY)
-            self.assertEqual(self.db.store["users"][uid]["password_help_requested_at"], "ts")
+            self.assertEqual(self.db.store["users"][uid]["password_help_requested_at"], self.ts)
             [note] = self.db.store["user_notifications"].values()
             self.assertEqual((note["user_id"], note["type"], note["request_id"]), ("adm1", "password_help", uid))
             self.assertIn("Guilherme", note["body"])
@@ -1922,6 +1924,52 @@ class CpfAccessTest(unittest.TestCase):
         self.assertEqual(self.auth.accounts[uid]["password"], "minhaSenha9")
         self.assertFalse(self.db.store["users"][uid]["must_change_password"])
         self.assertEqual(self.login(VALID_CPF, "minhaSenha9"), {"email": f"{VALID_CPF}@{main.CPF_LOGIN_EMAIL_DOMAIN}"})
+
+    def test_default_password_expires_after_48h(self):
+        # 01/12/2026: sem a palavra-chave do site, a 123456 so vale 48h.
+        uid = self.create()["id"]
+        profile = self.db.store["users"][uid]
+        self.assertEqual(profile["temporary_password_at"], self.ts)
+        profile["temporary_password_at"] = self.ts - timedelta(hours=47)
+        self.assertEqual(self.login(VALID_CPF, TEMP_PASSWORD)["email"], f"{VALID_CPF}@{main.CPF_LOGIN_EMAIL_DOMAIN}")
+
+        profile["temporary_password_at"] = self.ts - timedelta(hours=49)
+        self.assertEqual(self.status_of(self.login, VALID_CPF, TEMP_PASSWORD),
+                         (403, main.DEFAULT_PASSWORD_EXPIRED_DETAIL))
+        self.assertEqual(profile["login_failed_reason"], "senha padrão vencida (48h)")
+        # Quem entrou direto no Firebase com a padrao nao cria a senha.
+        user = {"id": uid, **profile}
+        self.assertEqual(self.status_of(self.change, user, "minhaSenha9"),
+                         (403, main.DEFAULT_PASSWORD_EXPIRED_DETAIL))
+        self.assertEqual(self.auth.accounts[uid]["password"], TEMP_PASSWORD)
+        # Senha errada continua sendo so "CPF ou senha incorretos".
+        self.assertEqual(self.status_of(self.login, VALID_CPF, "errada")[0], 401)
+
+        # O admin volta a senha padrao: mais 48h.
+        main.reset_user_password_endpoint(uid, self.admin)
+        self.assertEqual(profile["temporary_password_at"], self.ts)
+        self.login(VALID_CPF, TEMP_PASSWORD)
+        self.assertEqual(self.change({"id": uid, **profile}, "minhaSenha9")["status"], "success")
+        # Com a senha propria, o prazo nao importa mais.
+        profile["temporary_password_at"] = self.ts - timedelta(days=30)
+        self.login(VALID_CPF, "minhaSenha9")
+
+    def test_default_password_from_before_the_rule_counts_from_created_at(self):
+        now = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
+        pending = {"must_change_password": True}
+        # Texto ISO (Firestore pela REST) ou datetime (Admin SDK).
+        self.assertFalse(main.default_password_expired(
+            {**pending, "created_at": "2026-12-02T09:00:00.123Z"}, now))
+        self.assertTrue(main.default_password_expired(
+            {**pending, "created_at": datetime(2026, 11, 20, tzinfo=timezone.utc)}, now))
+        self.assertTrue(main.default_password_expired(pending, now))
+        self.assertFalse(main.default_password_expired({"must_change_password": False}, now))
+        # O admin mudou a senha pela edicao do cadastro: tambem conta 48h.
+        uid = self.create()["id"]
+        self.change({"id": uid, **self.db.store["users"][uid]}, "minhaSenha9")
+        self.db.store["users"][uid]["temporary_password_at"] = None
+        self.update(uid, reset_password=True)
+        self.assertEqual(self.db.store["users"][uid]["temporary_password_at"], self.ts)
 
     def test_later_change_requires_current_password(self):
         uid = self.create()["id"]

@@ -1485,6 +1485,44 @@ PASSWORD_CHANGE_REQUIRED_DETAIL = "Crie sua senha para continuar (primeiro acess
 def password_change_pending(user: dict) -> bool:
     return bool(user.get("must_change_password"))
 
+# SENHA PADRAO VALE 48H (01/12/2026). Sem a palavra-chave do site, quem
+# soubesse o CPF de alguem com a senha padrao pendente (conta nova ou "Voltar
+# senha padrao") entrava com a 123456, criava a propria senha e ficava com a
+# conta. Agora a padrao so vale 48h depois que o admin cadastra ou volta a
+# senha; passado isso, o login e a troca de senha recusam, e o admin volta a
+# senha padrao de novo. Cadastro sem temporary_password_at (de antes desta
+# regra) conta do created_at; sem nenhum dos dois, ja venceu.
+DEFAULT_PASSWORD_VALID_FOR = timedelta(hours=48)
+DEFAULT_PASSWORD_EXPIRED_DETAIL = (
+    "A senha padrão venceu (vale 48 horas). Peça ao gestor para voltar "
+    "sua senha para a padrão e entre de novo."
+)
+
+def _as_utc_datetime(value) -> Optional[datetime]:
+    """Data do Firestore (datetime do Admin SDK ou texto ISO da REST) em UTC."""
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, str) and value:
+        try:
+            moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=dt_timezone.utc)
+    return moment.astimezone(dt_timezone.utc)
+
+def default_password_expired(user: dict, now: Optional[datetime] = None) -> bool:
+    """Senha padrao pendente ha mais de DEFAULT_PASSWORD_VALID_FOR."""
+    if not password_change_pending(user):
+        return False
+    since = _as_utc_datetime(user.get("temporary_password_at")) or _as_utc_datetime(user.get("created_at"))
+    if since is None:
+        return True
+    now = now or datetime.now(dt_timezone.utc)
+    return now - since > DEFAULT_PASSWORD_VALID_FOR
+
 async def require_authenticated_user(token: HTTPAuthorizationCredentials = Depends(security)):
     """Sessao valida E senha propria ja criada.
 
@@ -4622,6 +4660,12 @@ async def cpf_login_endpoint(payload: CpfLoginRequest, request: Request):
         _register_login_failure(keys, now)
         await asyncio.to_thread(_note_login, db, user_id, _failed_login_fields(digits, now, "senha incorreta"))
         raise invalid
+    if default_password_expired(matches[0].to_dict() or {}):
+        await asyncio.to_thread(_note_login, db, user_id, {
+            "login_failed_at": firestore.SERVER_TIMESTAMP,
+            "login_failed_reason": "senha padrão vencida (48h)",
+        })
+        raise HTTPException(status_code=403, detail=DEFAULT_PASSWORD_EXPIRED_DETAIL)
     _login_failures.pop(f"cpf:{digits}", None)
     await asyncio.to_thread(_note_login, db, user_id, {
         "last_login_at": firestore.SERVER_TIMESTAMP,
@@ -4640,7 +4684,7 @@ _PASSWORD_HELP_MAX = {"cpf": 3, "ip": 10}
 _PASSWORD_HELP_REPLY = {
     "status": "ok",
     "message": "Pedido enviado ao gestor. Quando ele voltar sua senha para a "
-               "padrão, entre com ela e crie uma nova.",
+               "padrão, entre com ela em até 48 horas e crie uma nova.",
 }
 
 def _password_help_allowed(keys: List[str], now: datetime) -> bool:
@@ -4830,6 +4874,7 @@ def create_user_admin_endpoint(
         "daily_mode": payload.daily_mode and role == "employee",
         "disabled": False,
         "must_change_password": True,
+        "temporary_password_at": firestore.SERVER_TIMESTAMP,
         "created_at": firestore.SERVER_TIMESTAMP,
         "created_by_id": admin["id"],
         "created_by_name": admin.get("name", ""),
@@ -4885,6 +4930,10 @@ async def change_own_password_endpoint(
     cpf = cpf_digits(user.get("cpf"))
     if cpf and password == cpf:
         raise HTTPException(status_code=400, detail="Nao use o CPF como senha.")
+    # Quem entrou com a padrao direto no Firebase (sem o /auth/cpf-login)
+    # tambem para aqui: sem criar a senha, o resto da API ja responde 403.
+    if default_password_expired(user):
+        raise HTTPException(status_code=403, detail=DEFAULT_PASSWORD_EXPIRED_DETAIL)
 
     if not password_change_pending(user):
         current_password = payload.current_password or ""
@@ -4974,6 +5023,7 @@ def reset_user_password_endpoint(
         raise HTTPException(status_code=404, detail="Conta nao encontrada no Firebase Authentication.") from exc
     ref.update({
         "must_change_password": True,
+        "temporary_password_at": firestore.SERVER_TIMESTAMP,
         "password_help_requested_at": None,
         "login_failed_count": 0,
     })
@@ -5116,6 +5166,7 @@ def update_user_admin_endpoint(
         # Senha definida pelo admin (a padrao ou outra): no proximo acesso a
         # pessoa cria a propria.
         update_data["must_change_password"] = True
+        update_data["temporary_password_at"] = firestore.SERVER_TIMESTAMP
     if payload.daily_mode is not None:
         # Estagiario segue o horario controlado; nao entra no modo diaria.
         update_data["daily_mode"] = payload.daily_mode and role not in {"intern", "estagiario"}

@@ -111,6 +111,15 @@ a senha criada no primeiro acesso (o log mostrou 6-7 senhas erradas seguidas).
 - **Voltar senha padrão com um toque:** em Usuários,
   `POST /api/admin/users/{id}/reset-password` (só admin).
 
+
+**Senha padrão vale 48h (01/12/2026).** Sem a palavra-chave do site, quem
+soubesse o CPF de alguém com a 123456 pendente (conta nova ou "Voltar senha
+padrão") entrava, criava a senha e ficava com a conta. Agora a padrão só vale
+48h depois de `temporary_password_at` (gravado ao cadastrar, ao voltar a senha
+padrão e ao mudar a senha pela edição do cadastro; cadastro antigo conta do
+`created_at`). Vencida, `/auth/cpf-login` e `/me/password` respondem 403 com
+`DEFAULT_PASSWORD_EXPIRED_DETAIL`, e a aba Usuários mostra "Senha padrão
+vencida" com o botão "Voltar senha padrão" (`utils/default_password.dart`).
 ### Bater ponto
 1. Toque no botão: o GPS começa na hora, junto com a conferência dos pontos.
 2. Estagiário, entrada/saída: `POST /api/work-schedule/punch` (horário

@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../services/app_version.dart';
 import '../utils/batch_entry.dart';
 import '../utils/cpf.dart';
+import '../utils/default_password.dart';
 import '../utils/shift_records.dart';
 import '../utils/timesheet.dart';
 import 'daily_entries_admin_screen.dart';
@@ -252,8 +253,8 @@ class _UsersListTabState extends State<_UsersListTab> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Voltar senha padrão'),
         content: Text('A senha de $name volta para a padrão. A pessoa entra '
-            'com o CPF e a senha padrão e cria uma nova. Se estiver logada em '
-            'algum aparelho, precisa entrar de novo.'),
+            'com o CPF e a senha padrão em até 48 horas e cria uma nova. Se '
+            'estiver logada em algum aparelho, precisa entrar de novo.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -365,9 +366,14 @@ class _UsersListTabState extends State<_UsersListTab> {
             final jobTitle = (user['job_title'] ?? role).toString();
             final dailyTag = user['daily_mode'] == true ? ' • Diária' : '';
             final cpf = cpfDigits(user['cpf']?.toString());
-            final firstAccess = user['must_change_password'] == true
-                ? ' • Aguardando primeiro acesso'
-                : '';
+            final defaultUntil = defaultPasswordValidUntil(user);
+            final defaultExpired =
+                defaultPasswordExpired(user, DateTime.now());
+            final firstAccess = user['must_change_password'] != true ||
+                    defaultExpired
+                ? ''
+                : ' • Aguardando primeiro acesso (senha padrão vale até '
+                    '${DateFormat('dd/MM HH:mm').format(defaultUntil!)})';
             final loginLine = _loginLine(user);
             final failureLine = _loginFailureLine(user);
             final helpAt = _asDate(user['password_help_requested_at']);
@@ -424,8 +430,17 @@ class _UsersListTabState extends State<_UsersListTab> {
                               fontSize: 12,
                               color: wineColor,
                               fontWeight: FontWeight.bold)),
+                    if (defaultExpired)
+                      const Text(
+                          'Senha padrão vencida (vale 48h): volte a senha '
+                          'padrão para a pessoa entrar.',
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: wineColor,
+                              fontWeight: FontWeight.bold)),
                     if (_isAdmin &&
                         (helpAt != null ||
+                            defaultExpired ||
                             ((user['login_failed_count'] as num?) ?? 0) >= 2))
                       Align(
                         alignment: Alignment.centerLeft,
@@ -2285,8 +2300,9 @@ class _UserCreateDialogState extends State<UserCreateDialog> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: const Text(
-                  'A pessoa entra com o CPF e a senha padrão 123456. No '
-                  'primeiro acesso, o app pede para ela criar a própria senha.',
+                  'A pessoa entra com o CPF e a senha padrão 123456 em até 48 '
+                  'horas. No primeiro acesso, o app pede para ela criar a '
+                  'própria senha.',
                   style: TextStyle(fontSize: 13),
                 ),
               ),
@@ -2417,7 +2433,7 @@ class AccessMessageDialog extends StatelessWidget {
       // O endereco que o admin esta usando e o do app.
       'Endereço: ${Uri.base.origin}',
       'Login (CPF): $cpf',
-      'Senha do primeiro acesso: $password',
+      'Senha do primeiro acesso: $password (vale por 48 horas)',
       'No primeiro acesso o app pede para você criar uma senha nova.',
     ].join('\n');
   }

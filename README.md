@@ -7,8 +7,8 @@ backend FastAPI. Não há mais app Android (APK).
 ## 📋 Funcionalidades
 
 - **Acesso:** login por CPF e senha; o admin cadastra a pessoa com a senha
-  padrão 123456, trocada no primeiro acesso. Sem palavra-chave no site
-  desde 01/12/2026.
+  padrão 123456, que vale 48h e é trocada no primeiro acesso. Sem
+  palavra-chave no site desde 01/12/2026.
 - **Ponto:** entrada, até duas pausas e saída, com localização. Online vale a
   hora do servidor; sem internet a batida fica no aparelho e é enviada quando
   a rede volta (até 7 dias). Turno que vira o dia, "esqueci a saída" e pausa
