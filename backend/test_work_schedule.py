@@ -2484,5 +2484,112 @@ class ServerTimeHeaderTest(unittest.TestCase):
         self.assertEqual(sent[1]["body"], b"ok")
 
 
+
+@needs_main
+class FieldDayTest(unittest.TestCase):
+    """Equipe de campo do dia (01/12/2026): projeto, FOLGA ou Outro por pessoa
+    e por dia, e o lembrete das 09:00 para o admin."""
+
+    admin = {"id": "a1", "role": "admin", "name": "Rodrigo"}
+    manager = {"id": "g1", "role": "manager", "name": "Gestor"}
+
+    def setUp(self):
+        self.db = _FakeDb()
+        self.pushes, self.notes = [], []
+        patches = [
+            mock.patch.object(main, "get_firestore_admin", return_value=self.db),
+            mock.patch.object(main, "firestore", types.SimpleNamespace(SERVER_TIMESTAMP="ts")),
+            mock.patch.object(main, "_local_now", lambda: datetime(2026, 12, 2, 10, 0)),
+            mock.patch.object(main, "_create_user_notification",
+                              lambda db, uid, title, body, kind, ref: self.notes.append((uid, kind, ref))),
+            mock.patch.object(main, "_send_user_push",
+                              lambda uid, title, body, data=None: self.pushes.append((uid, title, body, data))),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.db.store["users"] = {
+            "f1": {"name": "Guilherme Brandao Moreira", "role": "employee"},
+            "f2": {"name": "Almir Santos Monteiro", "role": "employee"},
+            "d1": {"name": "Vander", "role": "employee", "daily_mode": True},
+            "i1": {"name": "Yan", "role": "intern"},
+            "a1": {"name": "Rodrigo", "role": "admin"},
+            "g1": {"name": "Gestor", "role": "manager"},
+            "x1": {"name": "Antigo", "role": "employee", "disabled": True},
+        }
+        self.add_punch("f1", "check_in", "2026-12-02T06:58:12")
+        self.add_punch("x1", "check_out", "2026-12-02T07:00:00")
+
+    def add_punch(self, uid, record_type, timestamp):
+        records = self.db.store.setdefault("time_records", {})
+        records[f"r{len(records)}"] = {"user_id": uid, "record_type": record_type, "timestamp": timestamp}
+
+    def save(self, items, user=None, day="2026-12-02"):
+        payload = main.FieldDaySaveRequest(date=day, items=[main.FieldDayItem(**item) for item in items])
+        return main.save_field_days_endpoint(payload, user or self.admin)
+
+    def status_of(self, call, *args, **kwargs):
+        with self.assertRaises(main.HTTPException) as ctx:
+            call(*args, **kwargs)
+        return ctx.exception.status_code, ctx.exception.detail
+
+    def test_sheet_lists_only_the_field_team_by_section(self):
+        sheet = main.field_day_sheet_endpoint("2026-12-02", self.admin)
+        self.assertEqual([(p["user_id"], p["section"]) for p in sheet["people"]],
+                         [("f2", "missing"), ("f1", "punched"), ("d1", "daily")])
+        self.assertEqual(sheet["people"][1]["first_punch"], "06:58")
+        self.assertTrue(sheet["can_edit"])
+        self.assertFalse(main.field_day_sheet_endpoint("2026-12-02", self.manager)["can_edit"])
+        self.assertEqual(self.status_of(main.field_day_sheet_endpoint, "2026-12-03", self.admin)[0], 400)
+
+    def test_suggestions_last_project_and_weekend_folga(self):
+        self.db.store["users"]["f1"]["field_last_project"] = "Obra Taguatinga"
+        people = {p["user_id"]: p for p in main.field_day_sheet_endpoint("2026-12-02", self.admin)["people"]}
+        self.assertEqual(people["f1"]["suggestion"], {"status": "project", "project": "Obra Taguatinga"})
+        self.assertIsNone(people["f2"]["suggestion"])  # dia util: nada sugerido
+        sunday = {p["user_id"]: p for p in main.field_day_sheet_endpoint("2026-11-29", self.admin)["people"]}
+        self.assertEqual(sunday["f2"]["suggestion"], {"status": "folga", "project": None})
+
+    def test_save_marks_projects_and_audits(self):
+        self.save([{"user_id": "f1", "status": "project", "project": " Obra Taguatinga "},
+                   {"user_id": "f2", "status": "folga"},
+                   {"user_id": "d1", "status": "other", "note": "Atestado"}])
+        mark = self.db.store["field_days"]["f1_2026-12-02"]
+        self.assertEqual((mark["status"], mark["project"], mark["set_by_id"]), ("project", "Obra Taguatinga", "a1"))
+        self.assertEqual(self.db.store["users"]["f1"]["field_last_project"], "Obra Taguatinga")
+        audits = [a for a in self.db.store["system_audits"].values() if a["action"] == "field_day_set"]
+        self.assertEqual(len(audits), 3)
+        people = {p["user_id"]: p for p in main.field_day_sheet_endpoint("2026-12-02", self.admin)["people"]}
+        self.assertEqual(people["d1"]["mark"], {"status": "other", "project": None, "note": "Atestado"})
+        # Mesmo projeto com outra grafia: uma sugestao so, com o nome mais recente.
+        self.save([{"user_id": "f2", "status": "project", "project": "obra taguatinga"}])
+        self.assertEqual(main.field_day_sheet_endpoint("2026-12-02", self.admin)["projects"], ["obra taguatinga"])
+
+    def test_save_refuses_bad_items_without_writing(self):
+        for item in ({"user_id": "f1", "status": "project", "project": "   "},
+                     {"user_id": "f1", "status": "other"},
+                     {"user_id": "f1", "status": "ferias"},
+                     {"user_id": "i1", "status": "folga"},
+                     {"user_id": "x1", "status": "folga"}):
+            self.assertEqual(self.status_of(self.save, [item])[0], 400, item)
+        self.assertNotIn("field_days", self.db.store)
+        self.assertEqual(self.status_of(self.save, [{"user_id": "f1", "status": "folga"}], user=self.manager)[0], 403)
+        self.assertEqual(self.status_of(self.save, [{"user_id": "f1", "status": "folga"}], day="2026-12-03")[0], 400)
+
+    def test_clear_and_read_marks(self):
+        self.save([{"user_id": "f1", "status": "folga"}])
+        days = main.field_days_endpoint("f1", "2026-11-29", "2026-12-28", {"id": "f1", "role": "employee"})
+        self.assertEqual(days["days"]["2026-12-02"]["status"], "folga")
+        self.assertEqual(self.status_of(main.field_days_endpoint, "f1", "2026-11-29", "2026-12-28",
+                                        {"id": "f2", "role": "employee"})[0], 403)
+        listed = main.admin_field_days_endpoint("2026-11-29", "2026-12-28", self.admin)
+        self.assertEqual([(d["user_id"], d["date"], d["status"]) for d in listed["days"]],
+                         [("f1", "2026-12-02", "folga")])
+        main.clear_field_day_endpoint("f1", "2026-12-02", self.admin)
+        self.assertNotIn("f1_2026-12-02", self.db.store["field_days"])
+        self.assertEqual(self.status_of(main.clear_field_day_endpoint, "f1", "2026-12-02", self.admin)[0], 404)
+        self.assertEqual(main.admin_field_days_endpoint("2026-11-29", "2026-12-28", self.admin)["days"], [])
+        self.assertEqual(self.status_of(main.clear_field_day_endpoint, "f1", "2026-12-02", self.manager)[0], 403)
+
 if __name__ == "__main__":
     unittest.main()

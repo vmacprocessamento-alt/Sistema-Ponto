@@ -13,10 +13,11 @@ import hashlib
 import hmac
 import secrets
 import logging
+import unicodedata
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, time, date, timezone as dt_timezone
 from calendar import monthrange
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -1922,6 +1923,7 @@ _GROWING_COLLECTIONS = {
     "time_records", "time_record_audits", "system_audits", "user_audits",
     "user_notifications", "daily_entries", "work_schedule_approval_requests",
     "adjustment_requests", "adjustment_conversations", "signature_documents",
+    "field_days",
 }
 # Folga na janela do incremental: relogios e o tempo do proprio backup.
 _BACKUP_OVERLAP = timedelta(hours=1)
@@ -4483,6 +4485,229 @@ def admin_delete_daily_entry_endpoint(
     ref.delete()
     _daily_entry_audit(db, "admin_delete_daily_entry", admin, entry, reason)
     return {"status": "deleted", "id": entry_id}
+
+# --- EQUIPE DE CAMPO DO DIA (01/12/2026) ---
+# O gestor marca, por pessoa da equipe de campo e por dia, o projeto, FOLGA
+# ou Outro (docs/superpowers/specs/2026-12-01-equipe-de-campo-do-dia-design.md).
+# Tudo pelo backend (sem regra nova no Firestore): field_days/{uid}_{dia},
+# nomes de projeto em field_projects e o ultimo projeto de cada pessoa em
+# users.field_last_project (a sugestao do dia seguinte sem ler o historico).
+
+_FIELD_DAY_STATUSES = {"project", "folga", "other"}
+_FIELD_SECTIONS = ("missing", "punched", "daily")
+_FIELD_DAYS_MAX_SPAN = 62
+
+def _is_field_user(user_data: dict) -> bool:
+    """Equipe de campo: ativo, nao estagiario, nao admin nem gestor."""
+    return (
+        user_data.get("disabled") is not True
+        and not _is_intern_profile(user_data)
+        and str(user_data.get("role") or "") not in ("admin", "manager")
+    )
+
+def _field_team(db) -> List[dict]:
+    team = [
+        {"id": doc.id, **(doc.to_dict() or {})}
+        for doc in db.collection("users").stream()
+    ]
+    return sorted(
+        (user for user in team if _is_field_user(user)),
+        key=lambda user: str(user.get("name") or "").lower(),
+    )
+
+def _punched_user_ids(db, day: date) -> Dict[str, str]:
+    """Quem tem batida no dia (hora local gravada), com a hora da primeira."""
+    start, end = f"{day.isoformat()}T00:00:00", f"{day.isoformat()}T23:59:59.999999"
+    first: Dict[str, str] = {}
+    for doc in (db.collection("time_records")
+                .where("timestamp", ">=", start).where("timestamp", "<=", end).stream()):
+        data = doc.to_dict() or {}
+        uid, stamp = data.get("user_id"), str(data.get("timestamp") or "")
+        if uid and (uid not in first or stamp < first[uid]):
+            first[uid] = stamp
+    return {uid: stamp[11:16] for uid, stamp in first.items()}
+
+def _field_day_id(user_id: str, day: date) -> str:
+    return f"{user_id}_{day.isoformat()}"
+
+def _project_key(name: str) -> str:
+    """Chave do projeto sem maiuscula, acento nem espaco repetido."""
+    plain = unicodedata.normalize("NFKD", name.strip().lower())
+    plain = "".join(ch for ch in plain if not unicodedata.combining(ch))
+    return "-".join(plain.split())[:100]
+
+def _field_mark(data: Optional[dict]) -> Optional[dict]:
+    if not data:
+        return None
+    return {"status": data.get("status"), "project": data.get("project"), "note": data.get("note")}
+
+def _field_day_not_future(value: str, name: str = "date") -> date:
+    day = _parse_day_param(value, name)
+    if day > _local_now().date():
+        raise HTTPException(status_code=400, detail="Nao da para marcar dia futuro.")
+    return day
+
+def _field_period(start: str, end: str) -> List[date]:
+    first, last = _parse_day_param(start, "start"), _parse_day_param(end, "end")
+    if last < first or (last - first).days >= _FIELD_DAYS_MAX_SPAN:
+        raise HTTPException(status_code=400, detail="Periodo invalido.")
+    return [first + timedelta(days=i) for i in range((last - first).days + 1)]
+
+def _require_field_admin(admin: dict) -> None:
+    if admin.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Apenas admin pode marcar a equipe de campo.")
+
+@app.get("/admin/field-days/sheet")
+def field_day_sheet_endpoint(date: str, admin=Depends(require_admin_user)):
+    """Tela do dia: a equipe de campo por secao (nao bateu, bateu, diaria),
+    a marcacao gravada e a sugestao para quem nao tem marcacao."""
+    day = _field_day_not_future(date)
+    db = get_firestore_admin()
+    punched = _punched_user_ids(db, day)
+    weekend_or_holiday = day.weekday() >= 5 or is_national_holiday(day)
+    people = []
+    for user in _field_team(db):
+        uid = user["id"]
+        if user.get("daily_mode") is True:
+            section = "daily"
+        else:
+            section = "punched" if uid in punched else "missing"
+        mark = _field_mark(db.collection("field_days").document(_field_day_id(uid, day)).get().to_dict())
+        suggestion = None
+        if mark is None:
+            last_project = (user.get("field_last_project") or "").strip()
+            if section != "missing" and last_project:
+                suggestion = {"status": "project", "project": last_project}
+            elif section == "missing" and weekend_or_holiday:
+                suggestion = {"status": "folga", "project": None}
+        people.append({
+            "user_id": uid,
+            "name": user.get("name", ""),
+            "section": section,
+            "first_punch": punched.get(uid),
+            "mark": mark,
+            "suggestion": suggestion,
+        })
+    people.sort(key=lambda p: (_FIELD_SECTIONS.index(p["section"]), str(p["name"]).lower()))
+    projects = [doc.to_dict() or {} for doc in db.collection("field_projects").stream()]
+    projects.sort(key=lambda p: str(p.get("last_used_at") or ""), reverse=True)
+    return {
+        "date": day.isoformat(),
+        "can_edit": admin.get("role") == "admin",
+        "projects": [p["name"] for p in projects if p.get("name")],
+        "people": people,
+    }
+
+class FieldDayItem(BaseModel):
+    user_id: str
+    status: str
+    project: Optional[str] = None
+    note: Optional[str] = None
+
+class FieldDaySaveRequest(BaseModel):
+    date: str
+    items: List[FieldDayItem]
+
+def _clean_field_item(db, item: FieldDayItem) -> Tuple[dict, dict]:
+    """Confere um item antes de gravar: (cadastro, marcacao limpa). 400 se nao vale."""
+    if item.status not in _FIELD_DAY_STATUSES:
+        raise HTTPException(status_code=400, detail="Marcacao invalida.")
+    project = (item.project or "").strip() if item.status == "project" else None
+    note = (item.note or "").strip() if item.status == "other" else None
+    if item.status == "project" and not 1 <= len(project) <= 80:
+        raise HTTPException(status_code=400, detail="Informe o projeto (ate 80 letras).")
+    if item.status == "other" and not 1 <= len(note) <= 120:
+        raise HTTPException(status_code=400, detail="Escreva o motivo em Outro (ate 120 letras).")
+    snapshot = db.collection("users").document(item.user_id.strip()).get()
+    user = snapshot.to_dict() if snapshot.exists else None
+    if not user or not _is_field_user(user):
+        raise HTTPException(status_code=400, detail="Pessoa fora da equipe de campo.")
+    return {"id": snapshot.id, **user}, {"status": item.status, "project": project, "note": note}
+
+def _field_day_audit(db, action: str, admin: dict, user_id: str, day: date,
+                     before: Optional[dict], after: Optional[dict]) -> None:
+    db.collection("system_audits").document().set({
+        "action": action,
+        "target_user_id": user_id,
+        "date": day.isoformat(),
+        "before": before,
+        "after": after,
+        "admin_id": admin["id"],
+        "admin_name": admin.get("name", ""),
+        "created_at": firestore.SERVER_TIMESTAMP,
+    })
+
+@app.put("/admin/field-days")
+def save_field_days_endpoint(payload: FieldDaySaveRequest, admin=Depends(require_admin_user)):
+    """Salva as marcacoes do dia (as escolhas e as sugestoes que estavam na
+    tela). Confere todos os itens antes de gravar o primeiro."""
+    _require_field_admin(admin)
+    day = _field_day_not_future(payload.date)
+    db = get_firestore_admin()
+    checked = [_clean_field_item(db, item) for item in payload.items]
+    now_text = _local_now().isoformat()
+    for user, mark in checked:
+        ref = db.collection("field_days").document(_field_day_id(user["id"], day))
+        before = _field_mark(ref.get().to_dict())
+        ref.set({
+            "user_id": user["id"],
+            "user_name": user.get("name", ""),
+            "date": day.isoformat(),
+            **mark,
+            "set_by_id": admin["id"],
+            "set_by_name": admin.get("name", ""),
+            "updated_at": firestore.SERVER_TIMESTAMP,
+        })
+        if mark["status"] == "project":
+            db.collection("field_projects").document(_project_key(mark["project"])).set({
+                "name": mark["project"], "last_used_at": now_text,
+            })
+            db.collection("users").document(user["id"]).update({"field_last_project": mark["project"]})
+        _field_day_audit(db, "field_day_set", admin, user["id"], day, before, mark)
+    return {"saved": len(checked)}
+
+@app.delete("/admin/field-days/{user_id}/{date}")
+def clear_field_day_endpoint(user_id: str, date: str, admin=Depends(require_admin_user)):
+    """Apaga a marcacao feita errado; a copia fica na auditoria."""
+    _require_field_admin(admin)
+    day = _field_day_not_future(date)
+    db = get_firestore_admin()
+    ref = db.collection("field_days").document(_field_day_id(user_id.strip(), day))
+    before = _field_mark(ref.get().to_dict())
+    if before is None:
+        raise HTTPException(status_code=404, detail="Nao ha marcacao nesse dia.")
+    ref.delete()
+    _field_day_audit(db, "field_day_clear", admin, user_id.strip(), day, before, None)
+    return {"status": "deleted"}
+
+@app.get("/field-days")
+def field_days_endpoint(user_id: str, start: str, end: str, user=Depends(require_authenticated_user)):
+    """Marcacoes de uma pessoa no periodo, para o Dash (a propria pessoa,
+    admin ou gestor). Le dia a dia pelo id: sem indice composto."""
+    if user_id != user.get("id") and user.get("role") not in ("admin", "manager"):
+        raise HTTPException(status_code=403, detail="Sem acesso as marcacoes dessa pessoa.")
+    db = get_firestore_admin()
+    days = {}
+    for day in _field_period(start, end):
+        mark = _field_mark(db.collection("field_days").document(_field_day_id(user_id, day)).get().to_dict())
+        if mark:
+            days[day.isoformat()] = mark
+    return {"days": days}
+
+@app.get("/admin/field-days")
+def admin_field_days_endpoint(start: str, end: str, admin=Depends(require_admin_user)):
+    """Todas as marcacoes do periodo (aba Pendencias)."""
+    period = _field_period(start, end)
+    db = get_firestore_admin()
+    query = (db.collection("field_days")
+             .where("date", ">=", period[0].isoformat())
+             .where("date", "<=", period[-1].isoformat()))
+    days = [
+        {"user_id": data.get("user_id"), "date": data.get("date"), **_field_mark(data)}
+        for data in (doc.to_dict() or {} for doc in query.stream())
+    ]
+    days.sort(key=lambda d: (str(d["date"]), str(d["user_id"])))
+    return {"days": days}
 
 # --- ACESSO POR CPF ---
 # Quem cadastra e o admin (nao ha mais cadastro pelo app): a pessoa entra com
