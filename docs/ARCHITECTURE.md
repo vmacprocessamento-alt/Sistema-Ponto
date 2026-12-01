@@ -83,6 +83,11 @@ do fim do turno (`_fillLunchHour`). A pausa 13:00–13:30 do Guilherme em 14/11
 descontava só 30 min. O jantar segue igual (só o automático 20–21 quando o
 turno cobre a janela). Estagiário fica de fora.
 
+Na tela de bater ponto (`utils/lunch_break.dart`), a pausa da equipe de campo
+que começa entre 10:00 e 15:00 é o almoço: o botão de voltar fica travado
+("ALMOÇO: RETORNO ÀS 13:05") até 1h depois do início. Quem esquece de voltar
+segue a regra de sempre: a pausa aberta há 3h fecha sozinha com 1h.
+
 No Dash do estagiário (`screens/month_overview.dart`), as horas esperadas são
 6h por dia de segunda a sexta, **sem os feriados nacionais** (01/12/2026): pelo
 contrato de estágio, feriado não é dia de estágio e não se compensa.

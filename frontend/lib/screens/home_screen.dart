@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/server_clock.dart';
 import '../services/notification_service.dart';
 import '../services/update_service.dart';
+import '../utils/lunch_break.dart';
 import '../utils/shift_records.dart';
 import '../widgets/punch_confirm_dialog.dart';
 import '../widgets/startup_loading.dart';
@@ -24,14 +25,19 @@ enum _CarriedExit { now, forgot }
 /// Batidas que a tela libera no estado atual: o botao principal (entrada,
 /// pausa ou retorno) e se a saida vale.
 class _PunchOptions {
-  const _PunchOptions(this.mainAction, this.mainLabel, this.canExit);
+  const _PunchOptions(this.mainAction, this.mainLabel, this.canExit,
+      {this.lockedUntil});
 
   final String? mainAction;
   final String mainLabel;
   final bool canExit;
 
+  /// Volta do almoco travada ate esta hora (lunch_break.dart).
+  final DateTime? lockedUntil;
+
   bool allows(String type) =>
-      type == mainAction || (canExit && type == 'check_out');
+      lockedUntil == null &&
+      (type == mainAction || (canExit && type == 'check_out'));
 }
 
 class HomeScreen extends StatefulWidget {
@@ -895,6 +901,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         setState(() => _punchInFlight = false);
         return;
       }
+    }
+    final locked = _punchOptions().lockedUntil;
+    if (locked != null) {
+      _showError('O almoço é de no mínimo 1 hora. O retorno libera às '
+          '${DateFormat('HH:mm').format(locked)}.');
+      setState(() => _punchInFlight = false);
+      return;
     }
     if (!_punchOptions().allows(type)) {
       _showError(
@@ -2035,8 +2048,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           'INICIAR PAUSA ${breakStarts + 1}', true);
     }
     if (last == 'break_start' || last == 'entry_3') {
-      return _PunchOptions(last == 'break_start' ? 'break_end' : 'exit_3',
-          'RETORNAR DA PAUSA', false);
+      final returnType = last == 'break_start' ? 'break_end' : 'exit_3';
+      final start =
+          DateTime.tryParse(_todayRecords.last['timestamp'].toString())
+              ?.toLocal();
+      final locked = start == null
+          ? null
+          : lunchReturnLockedUntil(
+              start: start, now: DateTime.now(), intern: _isInternUser);
+      if (locked != null) {
+        return _PunchOptions(returnType,
+            'ALMOÇO: RETORNO ÀS ${DateFormat('HH:mm').format(locked)}', false,
+            lockedUntil: locked);
+      }
+      return _PunchOptions(returnType, 'RETORNAR DA PAUSA', false);
     }
     return const _PunchOptions(null, 'REGISTRAR ENTRADA', true);
   }
@@ -2061,8 +2086,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed:
-                  _punchInFlight ? null : () => _registerPunch(breakAction),
+              onPressed: _punchInFlight || options.lockedUntil != null
+                  ? null
+                  : () => _registerPunch(breakAction),
               style: ElevatedButton.styleFrom(
                   backgroundColor: wineColor,
                   foregroundColor: Colors.white,
