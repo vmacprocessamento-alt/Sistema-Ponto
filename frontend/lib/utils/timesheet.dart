@@ -198,7 +198,7 @@ Duration _gapBetween(List<DateTime> a, List<DateTime> b) {
 /// 12-13 entre os turnos 07-12 e 13-22 e o proprio almoco. Procurar so entre
 /// as janelas que os turnos cobrem levava a refeicao para a outra janela,
 /// horas longe: o almoco batido como saida e entrada cancelava o jantar.
-void _takeNearestWindow(List<_ShiftPlan> plans, List<DateTime> meal) {
+List<DateTime> _takeNearestWindow(List<_ShiftPlan> plans, List<DateTime> meal) {
   final day = meal[0];
   List<DateTime>? nearest;
   for (final offset in const [-1, 0, 1]) {
@@ -216,6 +216,30 @@ void _takeNearestWindow(List<_ShiftPlan> plans, List<DateTime> meal) {
   for (final plan in plans) {
     plan.windows.removeWhere((window) => window[0] == nearest![0]);
   }
+  return nearest!;
+}
+
+/// ALMOCO DE 1H (01/12/2026, decisao do gestor): na equipe de campo todo
+/// mundo almoca 1h. A pausa marcada que e o almoco (a refeicao mais proxima
+/// dela e a janela 12-13 que o turno cobre) desconta no minimo 1h: a pausa
+/// 13:00-13:30 do Guilherme em 14/11 descontava so 30 min. Faltando, a volta
+/// da maior pausa do almoco vai para mais tarde (sem passar do fim do turno).
+/// So quando o turno cobre 12-13 inteiro, como o almoco automatico: o cafe
+/// das 10:00 de quem saiu as 12:30 nao vira almoco. Estagiario e hora
+/// corrida e nao passa por aqui (desconta so o que marcou).
+const Duration lunchMinimum = Duration(hours: 1);
+
+void _fillLunchHour(List<List<DateTime>> lunchPauses, DateTime shiftEnd) {
+  if (lunchPauses.isEmpty) return;
+  Duration length(List<DateTime> p) =>
+      p[1].isAfter(p[0]) ? p[1].difference(p[0]) : Duration.zero;
+  final taken =
+      lunchPauses.fold<Duration>(Duration.zero, (sum, p) => sum + length(p));
+  if (taken >= lunchMinimum) return;
+  final longest =
+      lunchPauses.reduce((a, b) => length(b) > length(a) ? b : a);
+  final end = longest[1].add(lunchMinimum - taken);
+  longest[1] = end.isAfter(shiftEnd) ? shiftEnd : end;
 }
 
 /// Retorno de pausa gravado pelo sistema, nao batido pela pessoa: o
@@ -480,12 +504,21 @@ Map<String, dynamic> computeWorkDay(
     final plan =
         _ShiftPlan(punchTime(shift.entry), punchTime(exit), pauses);
     if (!automaticMeals) plan.windows.clear();
+    // Almoco 12-13 que o turno cobre inteiro (antes de as pausas tirarem a
+    // janela): a pausa que cai nele desconta no minimo 1h (_fillLunchHour).
+    final lunch = [
+      for (final window in plan.windows)
+        if (window[0].hour == 12) window[0],
+    ];
+    final lunchPauses = <List<DateTime>>[];
     // Cada pausa batida e a refeicao da janela mais proxima dela, nao a do
     // tipo do botao: o app oferece sempre a Pausa 1 primeiro, e a pausa da
     // madrugada batida como Pausa 1 ainda descontava o jantar automatico.
     for (final pause in pauses) {
-      _takeNearestWindow([plan], pause);
+      final window = _takeNearestWindow([plan], pause);
+      if (lunch.contains(window[0])) lunchPauses.add(pause);
     }
+    _fillLunchHour(lunchPauses, plan.fim);
     plans.add(plan);
   }
   plans.sort((a, b) => a.inicio.compareTo(b.inicio));
@@ -495,7 +528,18 @@ Map<String, dynamic> computeWorkDay(
     // Intervalo de ate maxMealGap (shift_records.dart) entre dois turnos do
     // dia de trabalho, inclusive a volta da refeicao depois da meia-noite.
     if (length.isNegative || length > maxMealGap) continue;
-    _takeNearestWindow([plans[i], plans[i + 1]], gap);
+    final window = _takeNearestWindow([plans[i], plans[i + 1]], gap);
+    // Almoco batido como saida e entrada (dois turnos): tambem no minimo 1h
+    // quando os dois turnos juntos cobrem 12-13; a volta conta mais tarde.
+    if (automaticMeals &&
+        window[0].hour == 12 &&
+        length < lunchMinimum &&
+        !plans[i].inicio.isAfter(window[0]) &&
+        !plans[i + 1].fim.isBefore(window[1])) {
+      final next = plans[i + 1];
+      final back = next.inicio.add(lunchMinimum - length);
+      next.pauses.add([next.inicio, back.isAfter(next.fim) ? next.fim : back]);
+    }
   }
 
   final sessions = [

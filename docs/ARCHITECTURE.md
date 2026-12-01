@@ -75,6 +75,14 @@ descontados (1h cada) quando o turno cobre a janela inteira e não há pausa
 batida nem intervalo de até 2h entre turnos perto dela. **Estagiário é hora
 corrida** (01/12/2026): só a pausa batida desconta.
 
+**Almoço de no mínimo 1h na equipe de campo** (01/12/2026, decisão do gestor:
+todo mundo almoça 1h). Quando o turno cobre 12–13 inteiro, a pausa marcada que
+é o almoço (a refeição mais próxima dela é essa janela), ou o intervalo entre
+dois turnos nela, desconta no mínimo 1h: a volta conta mais tarde, sem passar
+do fim do turno (`_fillLunchHour`). A pausa 13:00–13:30 do Guilherme em 14/11
+descontava só 30 min. O jantar segue igual (só o automático 20–21 quando o
+turno cobre a janela). Estagiário fica de fora.
+
 No Dash do estagiário (`screens/month_overview.dart`), as horas esperadas são
 6h por dia de segunda a sexta, **sem os feriados nacionais** (01/12/2026): pelo
 contrato de estágio, feriado não é dia de estágio e não se compensa.

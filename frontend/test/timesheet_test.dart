@@ -107,14 +107,64 @@ void main() {
         _punch('b2', 'break_end', '2026-12-03T12:58:00.000'),
         _punch('out', 'check_out', '2026-12-03T17:11:00.000'),
       ]);
-      expect(_columns(day), ['08:03', '12:07', '12:58', '17:11', null, null]);
-      // 4h04 + 4h13 = 8h17.
-      _expectHours(day, total: 8 + 17 / 60, regular: 8 + 17 / 60);
+      // Almoco de 51 min conta 1h: a volta vai para 13:07. 4h04 + 4h04.
+      expect(_columns(day), ['08:03', '12:07', '13:07', '17:11', null, null]);
+      _expectHours(day, total: 8 + 8 / 60, regular: 8 + 8 / 60);
 
       final open = _day('2026-12-03', [
         _punch('in', 'check_in', '2026-12-03T08:10:00.000'),
       ]);
       expect(_columns(open), ['08:10', null, null, null, null, null]);
+    });
+  });
+
+  group('almoco de no minimo 1h na equipe de campo (01/12/2026)', () {
+    test('Guilherme 14/11: pausa 13:00-13:30 desconta 1h', () {
+      List<Map<String, dynamic>> records() => [
+            _punch('in', 'check_in', '2026-11-14T07:00:00.000'),
+            _punch('b1', 'break_start', '2026-11-14T13:00:00.000'),
+            _punch('b2', 'break_end', '2026-11-14T13:30:00.000'),
+            _punch('out', 'check_out', '2026-11-14T20:30:00.000'),
+          ];
+      final day = _day('2026-11-14', records());
+      expect(_columns(day), ['07:00', '13:00', '14:00', '20:30', null, null]);
+      _expectHours(day, total: 12.5, extra50: 12.5);
+      // Estagiario e hora corrida: desconta so o que marcou.
+      expect(_day('2026-11-14', records(), role: 'intern')['total_hours'], 13);
+    });
+
+    test('almoco de 1h ou mais fica como foi batido', () {
+      final day = _day('2026-12-02', [
+        _punch('in', 'check_in', '2026-12-02T07:00:00.000'),
+        _punch('b1', 'break_start', '2026-12-02T11:50:00.000'),
+        _punch('b2', 'break_end', '2026-12-02T13:05:00.000'),
+        _punch('out', 'check_out', '2026-12-02T17:00:00.000'),
+      ]);
+      expect(_columns(day), ['07:00', '11:50', '13:05', '17:00', null, null]);
+      _expectHours(day, total: 8 + 45 / 60, regular: 8 + 45 / 60);
+    });
+
+    test('turno que nao cobre 12-13 nao ganha almoco', () {
+      // Saiu 12:30: o cafe das 10:00 nao vira almoco de 1h.
+      final morning = _day('2026-12-02', [
+        _punch('in', 'check_in', '2026-12-02T07:00:00.000'),
+        _punch('b1', 'break_start', '2026-12-02T10:00:00.000'),
+        _punch('b2', 'break_end', '2026-12-02T10:15:00.000'),
+        _punch('out', 'check_out', '2026-12-02T12:30:00.000'),
+      ]);
+      _expectHours(morning, total: 5 + 15 / 60, regular: 5 + 15 / 60);
+    });
+
+    test('a volta nunca passa do fim do turno', () {
+      // Pausa 12:40-12:50 e saida 13:20: o almoco vai so ate a saida.
+      final day = _day('2026-12-02', [
+        _punch('in', 'check_in', '2026-12-02T07:00:00.000'),
+        _punch('b1', 'break_start', '2026-12-02T12:40:00.000'),
+        _punch('b2', 'break_end', '2026-12-02T12:50:00.000'),
+        _punch('out', 'check_out', '2026-12-02T13:20:00.000'),
+      ]);
+      expect(_columns(day), ['07:00', '12:40', null, null, null, null]);
+      _expectHours(day, total: 5 + 40 / 60, regular: 5 + 40 / 60);
     });
   });
 
@@ -327,10 +377,10 @@ void main() {
       final after = twoShifts('13:00', '14:00', '18:00');
       _expectHours(after, total: 10, regular: 10);
 
-      // 07-11 e 11:30-16: almoco de 30 min fora da janela.
+      // 07-11 e 11:30-16: almoco de 30 min conta 1h (01/12/2026).
       final short = twoShifts('11:00', '11:30', '16:00');
-      expect(_columns(short), ['07:00', '11:00', '11:30', '16:00', null, null]);
-      _expectHours(short, total: 8.5, regular: 8.5);
+      expect(_columns(short), ['07:00', '11:00', '12:00', '16:00', null, null]);
+      _expectHours(short, total: 8, regular: 8);
     });
 
     test('intervalo entre turnos e uma refeicao so', () {
@@ -721,20 +771,27 @@ void main() {
         _punch('b2', 'break_end', '2026-10-15T12:40:00.000'),
         _punch('out', 'check_out', '2026-10-15T17:00:00.000'),
       ]);
-      expect(_columns(day), ['08:00', '12:00', '12:30', '17:00', null, null]);
-      _expectHours(day, total: 8.5, regular: 8.5);
+      // A pausa de 30 min e o almoco: conta 1h (01/12/2026).
+      expect(_columns(day), ['08:00', '12:00', '13:00', '17:00', null, null]);
+      _expectHours(day, total: 8, regular: 8);
     });
 
     test('pausas no mesmo horario: de 0 min e uma emendada na outra', () {
-      // Inicio e fim iguais: pausa de 0 min, nao a de 1h da pausa aberta.
-      final zero = _day('2026-10-15', [
-        _punch('in', 'check_in', '2026-10-15T08:00:00.000'),
-        _batch('b1', 'break_start', '2026-10-15T12:00:00.000'),
-        _batch('b2', 'break_end', '2026-10-15T12:00:00.000'),
-        _punch('out', 'check_out', '2026-10-15T17:00:00.000'),
-      ]);
-      expect(_columns(zero), ['08:00', '12:00', '12:00', '17:00', null, null]);
-      _expectHours(zero, total: 9, regular: 9);
+      // Inicio e fim iguais: pausa de 0 min, fechada (nao a pausa aberta).
+      // Como e o almoco, conta 1h (01/12/2026); o estagiario fica com 0 min.
+      List<Map<String, dynamic>> zeroPause() => [
+            _punch('in', 'check_in', '2026-10-15T08:00:00.000'),
+            _batch('b1', 'break_start', '2026-10-15T12:00:00.000'),
+            _batch('b2', 'break_end', '2026-10-15T12:00:00.000'),
+            _punch('out', 'check_out', '2026-10-15T17:00:00.000'),
+          ];
+      final zero = _day('2026-10-15', zeroPause());
+      expect(_columns(zero), ['08:00', '12:00', '13:00', '17:00', null, null]);
+      _expectHours(zero, total: 8, regular: 8);
+      final internZero = _day('2026-10-15', zeroPause(), role: 'intern');
+      expect(_columns(internZero),
+          ['08:00', '12:00', '12:00', '17:00', null, null]);
+      expect(internZero['total_hours'], 9);
 
       // Pausa 1 12:00-12:30 e outra Pausa 1 12:30-13:00: o fim fecha a
       // primeira antes de a segunda comecar.
