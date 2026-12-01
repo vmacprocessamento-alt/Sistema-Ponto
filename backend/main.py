@@ -406,6 +406,32 @@ def session_minutes(record: ExportRecord) -> int:
             total += minutes_between_str(ini, fim)
     return total
 
+INTERN_DAILY_MINUTES = 360
+
+def estag_expected_minutes(period_dates: List[date], holiday_days: set) -> int:
+    """Horas esperadas do estagiario no periodo, como no Dash: 6h por dia de
+    segunda a sexta, menos feriado (o informado no fechamento ou o nacional).
+    Feriado nao e dia de estagio: nao entra e nao desconta."""
+    return sum(
+        INTERN_DAILY_MINUTES
+        for day in period_dates
+        if day.weekday() < 5
+        and day.isoformat() not in holiday_days
+        and not is_national_holiday(day)
+    )
+
+def compensate_estag_day(payroll: dict, remaining: int) -> int:
+    """A hora de dia util do estagiario compensa o MES (01/12/2026): o que ele
+    fez fora do horario ou alem das 6h do dia cobre o que faltou em outro dia,
+    e so vira extra depois de fechar as horas esperadas do periodo. Antes o
+    limite era 6h por dia: quem faltava um dia e repunha em outros ficava com
+    menos normais e com as mesmas horas como extra. Os dias entram em ordem;
+    muda payroll (normal/extras) e devolve o que ainda falta para fechar."""
+    common = payroll["normal"] + payroll["extras"]
+    payroll["normal"] = min(common, max(remaining, 0))
+    payroll["extras"] = common - payroll["normal"]
+    return remaining - payroll["normal"]
+
 def split_normal_extra(total_min: int) -> dict:
     total_min = max(0, total_min)
     if total_min <= 360:
@@ -420,7 +446,8 @@ def classify_estag_payroll(record: ExportRecord, record_date: date, holiday_days
         separar o noturno)
       - noturno 22h-05h: 100% (night_100)
       - sabado: 50% (saturday_50)
-      - o resto: normal ate 6h no dia, depois extras
+      - o resto: normal ate 6h no dia, depois extras (no fechamento, o mes
+        compensa: ver compensate_estag_day)
     holiday_days aceita o dia do mes (12) ou a data ISO ("2026-10-12")."""
     rules = rules or EstagRules()
     result = {"normal": 0, "extras": 0, "50": 0, "100": 0}
@@ -2382,8 +2409,10 @@ def generate_excel_file(data: ExportData) -> str:
         ws.cell(row=row_idx, column=9).number_format = "[h]:mm"
 
     holiday_keys = holiday_date_keys(data)
+    # Estagiario: dias em ordem, para a compensacao do mes (compensate_estag_day).
+    remaining = estag_expected_minutes(period_dates, holiday_keys)
 
-    for record in data.daily_records:
+    for record in sorted(data.daily_records, key=lambda r: r.date):
         record_date = datetime.fromisoformat(record.date).date()
         row_idx = row_by_date.get(record_date.isoformat())
         if row_idx is None:
@@ -2400,6 +2429,7 @@ def generate_excel_file(data: ExportData) -> str:
 
         if is_estagiario and record.check_in and record.check_out:
             payroll = classify_estag_payroll(record, record_date, holiday_keys, data.estag_rules)
+            remaining = compensate_estag_day(payroll, remaining)
             total_bank["normal"] += payroll["normal"]
             total_bank["extras"] += payroll["extras"]
             total_bank["50"] += payroll["50"]
@@ -2636,6 +2666,8 @@ def build_employee_html(data: ExportData, panel_id: str, visible: bool) -> tuple
     records_by_date = {datetime.fromisoformat(r.date).date().isoformat(): r for r in data.daily_records}
     totals = {"days": 0, "total": 0, "normal": 0, "extra_contract": 0, "he50": 0, "he100": 0, "noc_real": 0, "noc_ficto": 0}
     rows = []
+    expected = estag_expected_minutes(period_dates, holiday_keys)
+    remaining = expected
 
     for index, current_date in enumerate(period_dates, start=1):
         record = records_by_date.get(current_date.isoformat())
@@ -2653,6 +2685,10 @@ def build_employee_html(data: ExportData, panel_id: str, visible: bool) -> tuple
         vals = {"total": 0, "normal": 0, "extra_contract": 0, "he50": 0, "he100": 0, "noc_real": 0, "noc_ficto": 0}
         if record:
             vals = classify_html_day(record, is_estagiario, current_date, is_holiday, data.estag_rules, holiday_keys)
+            if is_estagiario:
+                day = {"normal": vals["normal"], "extras": vals["extra_contract"]}
+                remaining = compensate_estag_day(day, remaining)
+                vals["normal"], vals["extra_contract"] = day["normal"], day["extras"]
             if vals["total"] > 0:
                 totals["days"] += 1
             for key in ["total", "normal", "extra_contract", "he50", "he100", "noc_real", "noc_ficto"]:
@@ -2687,7 +2723,7 @@ def build_employee_html(data: ExportData, panel_id: str, visible: bool) -> tuple
         f"""<div class="payroll-notice estag-note"><div class="pn-title">Estagiario - regras aplicadas</div><ul class="pn-list">
 <li><span class="pi-lbl he50">Sabado 50%</span> <strong>{fmt_minutes(totals['he50'])}</strong> - horas de sabado entre 06h e 22h</li>
 <li><span class="pi-lbl he100">100%</span> <strong>{fmt_minutes(totals['he100'])}</strong> - domingo, feriado e horario noturno 22h-05h</li>
-<li><span class="pi-lbl he50">Extras contrato</span> <strong>{fmt_minutes(totals['extra_contract'])}</strong> - excedente de jornada em dia normal</li>
+<li><span class="pi-lbl he50">Extras contrato</span> <strong>{fmt_minutes(totals['extra_contract'])}</strong> - hora de dia util depois de fechar as {fmt_minutes(expected)} do mes (6h por dia util, sem feriado); antes disso a hora fora do horario compensa o mes</li>
 </ul></div>"""
         if is_estagiario
         else f"""<div class="payroll-notice"><div class="pn-title">Lancamentos na Folha de Pagamento</div><ul class="pn-list">

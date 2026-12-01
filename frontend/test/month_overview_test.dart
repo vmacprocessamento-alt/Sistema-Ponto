@@ -137,12 +137,72 @@ void main() {
     expect(temTexto('13/10 · 11h 30m'), isTrue); // dia mais longo
   });
 
-  testWidgets('estagiario ve as horas fora do horario na composicao',
+  testWidgets('estagiario ve o horario e a regra de compensar na composicao',
       (tester) async {
     await abrir(tester, {'id': 'u2', 'role': 'intern', 'daily_hours': 6});
 
-    expect(temTexto('Fora do horário'), isTrue);
     expect(temTexto('só com liberação do gestor'), isTrue);
+    expect(temTexto('compensa o mês'), isTrue);
+    expect(temTexto('acima do mês, 50% e 100%'), isTrue);
+  });
+
+  testWidgets(
+      'estagiario: hora fora do horario compensa o mes antes de virar extra '
+      '(01/12/2026)', (tester) async {
+    // O caso do Yan em novembro: 06/11 das 12:30 as 18:30 (6h, so 5h dentro
+    // das 13:30-19:30) e 19/11 das 13:30 as 21:30 (2h a mais). A Dash dava
+    // 119h normais; a hora de 06/11 fecha as 120h e so 1h vira extra.
+    MonthOverview.debugNow = () => DateTime(2026, 11, 28, 10);
+    final days = [
+      '2026-10-29', '2026-10-30', '2026-11-03', '2026-11-04',
+      '2026-11-05', '2026-11-09', '2026-11-10', '2026-11-11',
+      '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17',
+      '2026-11-18', '2026-11-23', '2026-11-24', '2026-11-25',
+      '2026-11-26', '2026-11-27',
+    ];
+    MonthOverview.debugLoader = (start, end) async => {
+          'daily_records': [
+            for (final day in days) dia(day, 6, entrada: '13:30', saida: '19:30'),
+            {
+              'date': '2026-11-06',
+              'check_in': '12:30',
+              'check_out': '18:30',
+              'total_hours': 6.0,
+              'regular_hours': 5.0,
+              'overtime_hours': 1.0,
+            },
+            {
+              'date': '2026-11-19',
+              'check_in': '13:30',
+              'check_out': '21:30',
+              'total_hours': 8.0,
+              'regular_hours': 6.0,
+              'overtime_hours': 2.0,
+            },
+          ],
+          'summary': {'total_hours': '122.0'},
+        };
+    await abrir(tester, {'id': 'e1', 'role': 'intern', 'name': 'Yan'});
+
+    String valorDe(String linha) {
+      final row = find.ancestor(
+          of: find.text(linha), matching: find.byType(Row));
+      final texts = tester.widgetList<Text>(
+          find.descendant(of: row.first, matching: find.byType(Text)));
+      return texts.last.data ?? '';
+    }
+
+    expect(valorDe('Normal'), '120h 00m');
+    expect(valorDe('Extra'), '2h 00m');
+    expect(temTexto('até fechar as 120h 00m do mês'), isTrue);
+
+    // No dia 06/11 a hora fora do horario aparece, mas nao como extra.
+    await tester.tap(find.text('6h00').at(5));
+    await tester.pumpAndSettle();
+    expect(temTexto('Sexta-feira, 06/11'), isTrue);
+    expect(temTexto('Fora do horário: 1h 00m (compensa as horas do mês)'),
+        isTrue);
+    expect(temTexto('Horas extras neste dia'), isFalse);
   });
 
   testWidgets('feriado nao conta nas horas esperadas do estagiario (01/12/2026)',

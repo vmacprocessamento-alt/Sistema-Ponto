@@ -74,6 +74,17 @@ No Dash do estagiário (`screens/month_overview.dart`), as horas esperadas são
 6h por dia de segunda a sexta, **sem os feriados nacionais** (01/12/2026): pelo
 contrato de estágio, feriado não é dia de estágio e não se compensa.
 
+**Estagiário: a hora fora do horário compensa o mês** (01/12/2026). A hora de
+dia útil feita fora das 13:30–19:30 (ou além das 6h do dia) entra como normal
+até fechar as horas esperadas do período inteiro (dias úteis × 6h, sem
+feriado); só o que passar disso é extra. Sábado (50%), domingo, feriado e
+22h–5h (100%) não mudam. Vale no Dash (`_composition`), na folha Excel e no
+relatório HTML (`estag_expected_minutes` e `compensate_estag_day` em
+`backend/main.py`, dias em ordem). Antes, o Dash só contava como normal a faixa
+13:30–19:30 (o Yan fez 12:30–18:30 em 06/11 e ficou com 119h normais) e a folha
+limitava a 6h por dia (quem faltava e repunha em outro dia ficava com menos
+normais).
+
 ### Login perdido e senha esquecida (19/11/2026)
 Guilherme e Lilian (Android) caíram no login sem tocar em Sair e não lembravam
 a senha criada no primeiro acesso (o log mostrou 6-7 senhas erradas seguidas).

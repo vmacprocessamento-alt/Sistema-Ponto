@@ -1017,6 +1017,52 @@ class ExcelExportTest(unittest.TestCase):
         self.assert_signature_block(ws)
         self.assertEqual(ws.print_area, "'Folha de Ponto'!$A$1:$P$44")
 
+    @staticmethod
+    def intern_november(extended=3):
+        """Fechamento 29/10 a 28/11/2026 (feriados 02/11 e 20/11: 120h
+        esperadas). Faltou em 13/11 e repos ficando ate 21:30 (2h a mais) em
+        [extended] dias."""
+        start = date(2026, 10, 29)
+        workdays = [
+            start + timedelta(days=i)
+            for i in range(31)
+            if (start + timedelta(days=i)).weekday() < 5
+            and (start + timedelta(days=i)) not in (date(2026, 11, 2), date(2026, 11, 20), date(2026, 11, 13))
+        ]
+        return [
+            {"date": day.isoformat(), "check_in": "13:30",
+             "check_out": "21:30" if index < extended else "19:30"}
+            for index, day in enumerate(workdays)
+        ]
+
+    def test_intern_month_compensates_before_extras(self):
+        # 01/12/2026: a hora a mais repoe a falta do mes antes de virar extra.
+        # Pelo limite de 6h por dia eram 114h normais e 6h extras.
+        period = {"period_start": "2026-10-29T00:00:00", "period_end": "2026-11-28T23:59:59",
+                  "holidays": [2, 20], "employee_role": "intern", "is_campo": False}
+        def hours(cell):
+            # O openpyxl le o formato [h]:mm como timedelta.
+            return cell.value.total_seconds() / 3600
+
+        ws = self.generate(daily_records=self.intern_november(), **period)
+        self.assertAlmostEqual(hours(ws["B42"]), 120)
+        self.assertAlmostEqual(hours(ws["C42"]), 0)
+        # Passou das 120h: so o que passou e extra.
+        ws = self.generate(daily_records=self.intern_november(extended=4), **period)
+        self.assertAlmostEqual(hours(ws["B42"]), 120)
+        self.assertAlmostEqual(hours(ws["C42"]), 2)
+
+    def test_intern_html_compensates_in_day_order(self):
+        data = main.ExportData(
+            employee_name="Yan", employee_role="intern", month="11", year="2026", is_campo=False,
+            period_start="2026-10-29T00:00:00", period_end="2026-11-28T23:59:59",
+            holidays=[2, 20], daily_records=self.intern_november(extended=4),
+        )
+        panel, summary = main.build_employee_html(data, "p1", True)
+        self.assertEqual(summary["normal"], 120 * 60)
+        self.assertEqual(summary["extra_contract"], 120)
+        self.assertIn("depois de fechar as 120:00 do mes", panel)
+
     def test_exit_at_midnight_is_written_as_received(self):
         # MOD(D-C,1) ja conta a saida 00:00; trocar por 23:59 perdia 1 min.
         ws = self.generate(daily_records=[

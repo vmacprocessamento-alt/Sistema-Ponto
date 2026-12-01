@@ -270,8 +270,22 @@ class _MonthOverviewState extends State<MonthOverview> {
   // total do mes. A regra e a da folha (classifyWorkMinutes):
   //   - domingo, feriado e 22h-5h: extra 100%
   //   - sabado: extra 50%
-  //   - dia util: normal. Estagiario: normal so das 13:30 as 19:30; o resto
-  //     e "fora do horario".
+  //   - dia util: normal.
+  // Estagiario: a hora de dia util feita fora das 13:30-19:30 COMPENSA o mes
+  // (01/12/2026). Ela vira normal ate fechar as horas esperadas do periodo
+  // inteiro (dias uteis x 6h, sem feriado); so o que passar disso e extra. Era
+  // so a faixa 13:30-19:30: o Yan, que fez 12:30-18:30 em 06/11, ficou com
+  // 119h normais em novembro, e a hora que faltou foi para "fora do horario".
+
+  /// Horas esperadas do periodo inteiro (para o estagiario): dias uteis x a
+  /// carga do dia, sem os feriados.
+  double get _monthExpected {
+    var total = 0.0;
+    for (var i = 0; i < _periodDays; i++) {
+      if (_isWorkday(_dateAt(i))) total += _dailyTarget;
+    }
+    return total;
+  }
 
   double _regularOn(Map<String, dynamic> rec) {
     if (rec['regular_hours'] != null) return _num(rec['regular_hours']);
@@ -289,6 +303,11 @@ class _MonthOverviewState extends State<MonthOverview> {
       e50 += a;
       e100 += b;
       outside += (_num(rec['overtime_hours']) - a - b).clamp(0, 24);
+    }
+    if (_isIntern) {
+      final weekday = regular + outside;
+      regular = weekday.clamp(0.0, _monthExpected).toDouble();
+      outside = weekday - regular;
     }
     return (regular: regular, outside: outside, e50: e50, e100: e100);
   }
@@ -490,7 +509,7 @@ class _MonthOverviewState extends State<MonthOverview> {
       ('DIAS TRABALHADOS', '${worked.length}', 'de $_periodDays dias'),
       ('MÉDIA POR DIA', _hm(avg), 'nos dias com registro'),
       ('HORAS EXTRAS', _hm(extras),
-          _isIntern ? 'fora do horário, 50% e 100%' : '50% + 100%'),
+          _isIntern ? 'acima do mês, 50% e 100%' : '50% + 100%'),
       (
         'ENTRADA MÉDIA',
         entry == null
@@ -551,17 +570,18 @@ class _MonthOverviewState extends State<MonthOverview> {
   Widget _buildComposition() {
     final c = _composition;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final month = _hm(_monthExpected);
     final rows = [
       (
         'Normal',
-        _isIntern ? 'dia útil, 13:30 às 19:30' : 'dia útil, 5h às 22h',
+        _isIntern ? 'dia útil, até fechar as $month do mês' : 'dia útil, 5h às 22h',
         c.regular,
         dark ? const Color(0xFF3987E5) : const Color(0xFF2A78D6),
       ),
       if (_isIntern)
         (
-          'Fora do horário',
-          'dia útil, fora das 13:30 às 19:30',
+          'Extra',
+          'dia útil, depois de fechar as $month',
           c.outside,
           dark ? const Color(0xFFD9A21B) : const Color(0xFFC98A00),
         ),
@@ -589,7 +609,8 @@ class _MonthOverviewState extends State<MonthOverview> {
           const SizedBox(height: 4),
           Text(
               _isIntern
-                  ? 'Seu horário é das 13:30 às 19:30. Fora dele, só com liberação do gestor.'
+                  ? 'Seu horário é das 13:30 às 19:30. Fora dele, só com liberação do gestor. '
+                      'Hora feita em outro horário compensa o mês: só vira extra depois de fechar as $month.'
                   : 'Toda hora trabalhada conta. Sábado, domingo, feriado e madrugada têm adicional.',
               style: const TextStyle(fontSize: 12, color: _muted)),
           const SizedBox(height: 14),
@@ -1022,7 +1043,14 @@ class _MonthOverviewState extends State<MonthOverview> {
         periods.add(to == null || to.isEmpty ? '$from – agora' : '$from – $to');
       }
     }
-    final extras = rec == null ? 0.0 : _num(rec['overtime_hours']);
+    final overtime = rec == null ? 0.0 : _num(rec['overtime_hours']);
+    final premium =
+        rec == null ? 0.0 : _num(rec['extra_50']) + _num(rec['extra_100']);
+    // Estagiario: a hora fora das 13:30-19:30 nao e extra do dia, ela
+    // compensa o mes (ver _composition). Extra do dia so a de 50% e 100%.
+    final outsideHours =
+        _isIntern ? (overtime - premium).clamp(0.0, 24.0).toDouble() : 0.0;
+    final extras = _isIntern ? premium : overtime;
 
     String message;
     if (worked > 0 || periods.isNotEmpty) {
@@ -1073,6 +1101,13 @@ class _MonthOverviewState extends State<MonthOverview> {
                   : 'Trabalhou: ${periods.join('  ·  ')}',
               style: const TextStyle(fontSize: 13),
             ),
+            if (!_isDailyMode && outsideHours > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                  'Fora do horário: ${_hm(outsideHours)} '
+                  '(compensa as horas do mês)',
+                  style: const TextStyle(fontSize: 12, color: _muted)),
+            ],
             if (!_isDailyMode && extras > 0) ...[
               const SizedBox(height: 4),
               Text('Horas extras neste dia: ${_hm(extras)}',
