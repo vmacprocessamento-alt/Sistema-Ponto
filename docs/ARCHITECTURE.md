@@ -63,11 +63,13 @@ de `firestore.rules`.
    (`current_password`).
 
 ### Cálculo das horas (folha e Dash)
-`utils/timesheet.dart` (`computeWorkDay`): cada batida conta **no minuto
-real**, sem os segundos (`punchMinute`); o dia é a soma dos turnos menos as
-pausas. Até 01/12/2026 cada batida ia para a meia hora mais próxima (até 15 min
-para cada lado): o efeito dependia do minuto e, contra o empregado CLT, passava
-da tolerância de 5 min por batida (art. 58, §1º, e Súmula 366 do TST). Quem não é estagiário tem a
+`utils/timesheet.dart` (`computeWorkDay`): a partir do período de dezembro
+(**29/11/2026**, `realMinuteSince`) cada batida conta **no minuto real**, sem os
+segundos (`punchMinute`); antes disso ia para a meia hora mais próxima
+(`roundPunchTime`, até 15 min para cada lado), e novembro, já fechado, segue
+assim. O dia é a soma dos turnos menos as pausas. A meia hora fazia o efeito
+depender do minuto e, contra o empregado CLT, passava da tolerância de 5 min por
+batida (art. 58, §1º, e Súmula 366 do TST). Quem não é estagiário tem a
 **refeição automática**: almoço 12–13 e jantar 20–21 do dia da entrada são
 descontados (1h cada) quando o turno cobre a janela inteira e não há pausa
 batida nem intervalo de até 2h entre turnos perto dela. **Estagiário é hora

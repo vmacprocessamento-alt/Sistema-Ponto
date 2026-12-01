@@ -11,17 +11,38 @@ import 'shift_records.dart';
 /// planilha recalcula o total do dia somando esses pares.
 const int timesheetColumnPairs = 3;
 
-/// A batida na folha: a hora e o minuto reais, sem os segundos.
-///
-/// MINUTO REAL (01/12/2026, decisao do gestor). Antes cada batida ia para a
-/// meia hora mais proxima (ate :15 voltava para a hora cheia, ate :45 ia para
-/// :30, depois para a hora seguinte): cada batida andava ate 15 min, o dia
-/// ate 30 min, e o efeito dependia do minuto. Quem chegava 13:44 e saia 19:16
-/// (5h32) recebia 6h; quem chegava 13:16 e saia 19:44 (6h28) tambem. Contra o
-/// empregado CLT, isso passa da tolerancia de 5 min por batida (art. 58,
-/// par. 1o, e Sumula 366 do TST), e a folha e paga por hora.
+/// MINUTO REAL A PARTIR DE DEZEMBRO (01/12/2026, decisao do gestor): do
+/// periodo de dezembro (29/11/2026) em diante, a batida vale a hora e o
+/// minuto batidos, sem os segundos. Antes cada batida ia para a meia hora
+/// mais proxima (roundPunchTime): andava ate 15 min, o dia ate 30 min, e o
+/// efeito dependia do minuto. Quem chegava 13:44 e saia 19:16 (5h32) recebia
+/// 6h; quem chegava 13:16 e saia 19:44 (6h28) tambem. Contra o empregado CLT
+/// isso passa da tolerancia de 5 min por batida (art. 58, par. 1o, e Sumula
+/// 366 do TST), e a folha e paga por hora. Os dias antes de 29/11 seguem
+/// arredondados: a folha de novembro ja foi fechada assim.
+final DateTime realMinuteSince = DateTime(2026, 11, 29);
+
+/// Arredonda a batida para a meia hora: ate :15 volta para a hora cheia, ate
+/// :45 fica em :30, depois disso vai para a hora seguinte. So para os dias
+/// antes de [realMinuteSince].
+DateTime roundPunchTime(DateTime dt) {
+  final minutes = dt.minute;
+  if (minutes <= 15) return DateTime(dt.year, dt.month, dt.day, dt.hour, 0);
+  if (minutes <= 45) return DateTime(dt.year, dt.month, dt.day, dt.hour, 30);
+  return DateTime(dt.year, dt.month, dt.day, dt.hour + 1, 0);
+}
+
+/// A batida no minuto real, sem os segundos.
 DateTime punchMinute(DateTime dt) =>
     DateTime(dt.year, dt.month, dt.day, dt.hour, dt.minute);
+
+/// Como a batida entra na folha do dia de trabalho [dateKey] (yyyy-MM-dd):
+/// no minuto real a partir de [realMinuteSince], arredondada antes disso. O
+/// dia inteiro segue a mesma regra, inclusive a noite que passa da meia-noite.
+DateTime Function(DateTime) punchTimeFor(String dateKey) =>
+    DateTime.parse(dateKey).isBefore(realMinuteSince)
+        ? roundPunchTime
+        : punchMinute;
 
 const List<String> _fixedHolidays = [
   '01/01',
@@ -131,8 +152,9 @@ List<List<DateTime>> buildShiftSessions({
     final start = p[0].isBefore(inicio) ? inicio : p[0];
     final end = p[1].isAfter(fim) ? fim : p[1];
     if (end.isBefore(start)) continue;
-    // Pausa de duracao zero (inicio e fim no mesmo minuto) ainda divide o
-    // turno em dois pares, como sempre saiu na folha.
+    // Pausa de duracao zero (inicio e fim no mesmo minuto, ou 12:05-12:14
+    // arredondada para 12:00-12:00) ainda divide o turno em dois pares, como
+    // sempre saiu na folha.
     if (start.isAfter(cursor)) sessions.add([cursor, start]);
     if (end.isAfter(cursor)) cursor = end;
   }
@@ -322,8 +344,8 @@ List<_Shift> _pairShifts(List<Map<String, dynamic>> ordered) {
 /// No mesmo horario, com a pausa aberta o retorno fecha ela antes do novo
 /// inicio (Pausa 1 23:00-00:00 e 00:00-00:30); sem pausa aberta o inicio vem
 /// antes (pausa de 0 min, inicio e fim iguais).
-List<(DateTime, DateTime?)> _pickPauses(
-    _Shift shift, String startType, String endType) {
+List<(DateTime, DateTime?)> _pickPauses(_Shift shift, String startType,
+    String endType, DateTime Function(DateTime) punchTime) {
   final marks = [
     for (final mark in shift.pauses)
       if (mark.type == startType || mark.type == endType) mark,
@@ -362,8 +384,8 @@ List<(DateTime, DateTime?)> _pickPauses(
   return [
     for (final (start, end) in pauses)
       (
-        punchMinute(start.at),
-        end == null ? null : punchMinute(end.at),
+        punchTime(start.at),
+        end == null ? null : punchTime(end.at),
       ),
   ];
 }
@@ -403,10 +425,10 @@ List<List<DateTime>> _fitColumns(List<List<DateTime>> sessions) {
 /// extra_100.
 ///
 /// start_date e para o backend, que so ve "HH:mm": e a data em que a
-/// primeira sessao comeca de verdade, que pode nao ser a da linha. No tempo
-/// do arredondamento para a meia hora, a entrada 23:50 de sabado virava 00:00
-/// de domingo e, pela data da linha, o resumo do estagiario pagava aquelas
-/// horas no dia errado (sabado a 50% em vez de domingo a 100%).
+/// primeira sessao comeca de verdade, que pode nao ser a da linha. Nos dias
+/// arredondados (antes de [realMinuteSince]) a entrada 23:50 de sabado vira
+/// 00:00 de domingo e, pela data da linha, o resumo do estagiario pagava
+/// aquelas horas no dia errado (sabado a 50% em vez de domingo a 100%).
 ///
 /// O dia e a soma dos seus turnos (cada entrada ate a saida seguinte), nao
 /// "primeira entrada ate ultima saida", que pagava o intervalo entre dois
@@ -433,14 +455,15 @@ Map<String, dynamic> computeWorkDay(
       .toList());
 
   final automaticMeals = role != 'intern' && role != 'estagiario';
+  final punchTime = punchTimeFor(dateKey);
   final plans = <_ShiftPlan>[];
   DateTime? openEntry;
   for (final shift in _pairShifts(ordered)) {
     final exit = shift.exit;
     // Saida a menos de 1 min da entrada e o "Esqueci" (entrada + 1s). Vale o
     // tempo, nao o id forgot_, que fica no doc quando o gestor corrige o
-    // horario nele. Pelo tempo cru: no minuto, 08:15:59 e 08:16:00 viravam
-    // 08:15-08:16.
+    // horario nele. Pelo tempo cru: arredondados, 08:15:59 e 08:16:00
+    // viravam 08:00-08:30.
     if (exit == null ||
         exit.difference(shift.entry) < const Duration(minutes: 1)) {
       openEntry ??= shift.entry;
@@ -448,14 +471,14 @@ Map<String, dynamic> computeWorkDay(
     }
     final pauses = [
       for (final pause in [
-        ..._pickPauses(shift, 'break_start', 'break_end'),
-        ..._pickPauses(shift, 'entry_3', 'exit_3'),
+        ..._pickPauses(shift, 'break_start', 'break_end', punchTime),
+        ..._pickPauses(shift, 'entry_3', 'exit_3', punchTime),
       ])
         // Pausa deixada aberta (bateu o inicio, esqueceu o fim) fecha com 1h.
         [pause.$1, pause.$2 ?? pause.$1.add(const Duration(hours: 1))],
     ];
     final plan =
-        _ShiftPlan(punchMinute(shift.entry), punchMinute(exit), pauses);
+        _ShiftPlan(punchTime(shift.entry), punchTime(exit), pauses);
     if (!automaticMeals) plan.windows.clear();
     // Cada pausa batida e a refeicao da janela mais proxima dela, nao a do
     // tipo do botao: o app oferece sempre a Pausa 1 primeiro, e a pausa da
@@ -498,7 +521,7 @@ Map<String, dynamic> computeWorkDay(
   return {
     'date': dateKey,
     'check_in': columns.isEmpty && openEntry != null
-        ? _hhmm(punchMinute(openEntry))
+        ? _hhmm(punchTime(openEntry))
         : column(0, 0),
     'check_out': column(0, 1),
     'break_start': column(1, 0),

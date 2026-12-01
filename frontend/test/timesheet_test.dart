@@ -51,34 +51,70 @@ List<String?> _columns(Map<String, dynamic> day) => [
     ];
 
 void main() {
-  group('punchMinute', () {
-    test('minuto real, sem os segundos e sem meia hora (01/12/2026)', () {
-      expect(punchMinute(DateTime(2026, 10, 15, 8, 15, 59, 500)),
-          DateTime(2026, 10, 15, 8, 15));
-      expect(punchMinute(DateTime(2026, 10, 15, 8, 16)),
-          DateTime(2026, 10, 15, 8, 16));
-      expect(punchMinute(DateTime(2026, 10, 15, 8, 46)),
-          DateTime(2026, 10, 15, 8, 46));
-      expect(punchMinute(DateTime(2026, 10, 15, 23, 50)),
-          DateTime(2026, 10, 15, 23, 50));
+  group('roundPunchTime', () {
+    test('arredonda para a meia hora', () {
+      expect(roundPunchTime(DateTime(2026, 10, 15, 8, 15, 59)),
+          DateTime(2026, 10, 15, 8));
+      expect(roundPunchTime(DateTime(2026, 10, 15, 8, 16)),
+          DateTime(2026, 10, 15, 8, 30));
+      expect(roundPunchTime(DateTime(2026, 10, 15, 8, 46)),
+          DateTime(2026, 10, 15, 9));
+      expect(roundPunchTime(DateTime(2026, 10, 15, 23, 50)),
+          DateTime(2026, 10, 16));
+    });
+  });
+
+  group('minuto real a partir de dezembro (01/12/2026)', () {
+    test('punchMinute tira so os segundos', () {
+      expect(punchMinute(DateTime(2026, 12, 2, 8, 15, 59, 500)),
+          DateTime(2026, 12, 2, 8, 15));
+      expect(punchMinute(DateTime(2026, 12, 2, 23, 50)),
+          DateTime(2026, 12, 2, 23, 50));
     });
 
-    test('o dia conta o minuto batido, a favor e contra', () {
-      // Pela meia hora, os dois davam 6h: 5h32 e 6h28 de verdade.
-      final cedo = _day('2026-11-04', [
-        _punch('in', 'check_in', '2026-11-04T13:44:10.000'),
-        _punch('out', 'check_out', '2026-11-04T19:16:40.000'),
-      ], role: 'intern');
+    test('o periodo de dezembro (29/11) conta o minuto batido', () {
+      List<Map<String, dynamic>> punches(String date, String inAt, String outAt) => [
+            _punch('in', 'check_in', '${date}T$inAt'),
+            _punch('out', 'check_out', '${date}T$outAt'),
+          ];
+
+      // Pela meia hora os dois davam 6h: de verdade sao 5h32 e 6h28.
+      final cedo = _day('2026-12-02',
+          punches('2026-12-02', '13:44:10.000', '19:16:40.000'), role: 'intern');
       expect(_columns(cedo), ['13:44', '19:16', null, null, null, null]);
       _expectHours(cedo, total: 5 + 32 / 60, regular: 5 + 32 / 60);
 
-      final tarde = _day('2026-11-04', [
-        _punch('in', 'check_in', '2026-11-04T13:16:00.000'),
-        _punch('out', 'check_out', '2026-11-04T19:44:00.000'),
-      ], role: 'intern');
+      final tarde = _day('2026-12-02',
+          punches('2026-12-02', '13:16:00.000', '19:44:00.000'), role: 'intern');
       expect(_columns(tarde), ['13:16', '19:44', null, null, null, null]);
       // 28 min fora das 13:30-19:30: no Dash, compensam o mes.
       _expectHours(tarde, total: 6 + 28 / 60, regular: 6);
+
+      // Sabado 28/11 e o ultimo dia de novembro (ja fechado): arredonda.
+      // Domingo 29/11 ja e dezembro: minuto real.
+      expect(_columns(_day('2026-11-28',
+              punches('2026-11-28', '08:02:00.000', '12:05:00.000'))),
+          ['08:00', '12:00', null, null, null, null]);
+      expect(_columns(_day('2026-11-29',
+              punches('2026-11-29', '08:02:00.000', '12:05:00.000'))),
+          ['08:02', '12:05', null, null, null, null]);
+    });
+
+    test('pausa e turno aberto tambem no minuto', () {
+      final day = _day('2026-12-03', [
+        _punch('in', 'check_in', '2026-12-03T08:03:00.000'),
+        _punch('b1', 'break_start', '2026-12-03T12:07:00.000'),
+        _punch('b2', 'break_end', '2026-12-03T12:58:00.000'),
+        _punch('out', 'check_out', '2026-12-03T17:11:00.000'),
+      ]);
+      expect(_columns(day), ['08:03', '12:07', '12:58', '17:11', null, null]);
+      // 4h04 + 4h13 = 8h17.
+      _expectHours(day, total: 8 + 17 / 60, regular: 8 + 17 / 60);
+
+      final open = _day('2026-12-03', [
+        _punch('in', 'check_in', '2026-12-03T08:10:00.000'),
+      ]);
+      expect(_columns(open), ['08:10', null, null, null, null, null]);
     });
   });
 
@@ -97,7 +133,7 @@ void main() {
   });
 
   group('computeWorkDay', () {
-    test('dia comum 08-17 com almoco registrado: o minuto real', () {
+    test('dia comum 08-17 com almoco registrado = 8h normais', () {
       final day = _day('2026-10-15', [
         _punch('in', 'check_in', '2026-10-15T08:02:10.000'),
         _punch('b1', 'break_start', '2026-10-15T12:00:00.000'),
@@ -105,9 +141,8 @@ void main() {
         _punch('out', 'check_out', '2026-10-15T17:05:00.000'),
       ]);
       expect(day['date'], '2026-10-15');
-      expect(_columns(day), ['08:02', '12:00', '13:00', '17:05', null, null]);
-      // 3h58 + 4h05 = 8h03.
-      _expectHours(day, total: 8 + 3 / 60, regular: 8 + 3 / 60);
+      expect(_columns(day), ['08:00', '12:00', '13:00', '17:00', null, null]);
+      _expectHours(day, total: 8, regular: 8);
     });
 
     test('dia comum 08-17 sem almoco registrado desconta 12-13', () {
@@ -140,12 +175,12 @@ void main() {
       expect(_columns(day), ['19:30', null, null, null, null, null]);
       _expectHours(day, total: 0);
 
-      // Pelo tempo cru: no minuto, 08:15:59 e 08:16:00 virariam 08:15-08:16.
+      // Sem arredondar antes: 08:15:59 e 08:16:00 virariam 08:00-08:30.
       final edge = _day('2026-10-15', [
         _punch('in', 'check_in', '2026-10-15T08:15:59.500'),
         _punch('forgot_in', 'check_out', '2026-10-15T08:16:00.500'),
       ]);
-      expect(edge['check_in'], '08:15');
+      expect(edge['check_in'], '08:00');
       expect(edge['check_out'], isNull);
       _expectHours(edge, total: 0);
     });
@@ -246,10 +281,9 @@ void main() {
       ]);
       _expectHours(days['2026-10-14']!, total: 10.5, regular: 3.5, extra100: 7);
       expect(_columns(days['2026-10-15']!),
-          ['16:50', '22:00', '23:00', '03:00', '03:30', '07:25']);
-      // 16:50-22:00 (5h10) + 23:00-03:00 (4h) + 03:30-07:25 (3h55).
+          ['17:00', '22:00', '23:00', '03:00', '03:30', '07:30']);
       _expectHours(days['2026-10-15']!,
-          total: 13 + 5 / 60, regular: 7 + 35 / 60, extra100: 5.5);
+          total: 13, regular: 7.5, extra100: 5.5);
     });
 
     test('noite do lote do gestor com Pausa 2 23:00-00:00 = 10,5h', () {
@@ -330,10 +364,9 @@ void main() {
           ['07:00', '12:00', '13:00', '20:00', '21:00', '22:00']);
       _expectHours(lunch, total: 13, regular: 13);
 
-      // Minutos quebrados: 3h59 + 8h02 menos o jantar automatico 20-21.
-      final quebrados =
+      final rounded =
           twoShifts('2026-10-15', '08:02', '12:01', '13:03', '21:05');
-      _expectHours(quebrados, total: 11 + 1 / 60, regular: 11 + 1 / 60);
+      _expectHours(rounded, total: 11, regular: 11);
 
       // O intervalo 20-21 e o jantar; o almoco 12-13 continua automatico.
       final dinner = twoShifts('2026-10-15', '08:00', '20:00', '21:00', '23:00');
@@ -372,8 +405,8 @@ void main() {
       final day = _day('2026-10-15', grouped['2026-10-15']!);
       // Igual a dobra batida no app ("mais de 3 sessoes").
       expect(_columns(day),
-          ['08:01', '17:02', '19:30', '20:00', '21:00', '07:00']);
-      _expectHours(day, total: 19.5 + 1 / 60, regular: 12.5 + 1 / 60, extra100: 7);
+          ['08:00', '17:00', '19:30', '20:00', '21:00', '07:00']);
+      _expectHours(day, total: 19.5, regular: 12.5, extra100: 7);
     });
 
     test('dobra inteira no lote: a saida 17:00 nao vira a saida da noite', () {
@@ -417,8 +450,8 @@ void main() {
       final day = _day('2026-10-14', grouped['2026-10-14']!);
       // 4 sessoes: o almoco 12-13 junta para caber nas 3 colunas.
       expect(_columns(day),
-          ['06:50', '16:00', '19:00', '20:00', '21:00', '07:00']);
-      _expectHours(day, total: 20 + 10 / 60, regular: 13 + 10 / 60, extra100: 7);
+          ['07:00', '16:00', '19:00', '20:00', '21:00', '07:00']);
+      _expectHours(day, total: 20, regular: 13, extra100: 7);
       expect(openShiftCheckIn(records), isNull);
 
       // Tudo no lote: 06-15 e 19-07.
@@ -521,17 +554,15 @@ void main() {
           total: 10.5, regular: 1.5, extra50: 2, extra100: 7);
     });
 
-    test('entrada 23:50 de sabado: start_date na data da entrada', () {
-      // No minuto real a noite comeca no sabado: 23:50-00:00 a 100% (noturno)
-      // e o domingo inteiro a 100%. Pela meia hora a entrada virava 00:00 de
-      // domingo e o start_date ia para o dia seguinte.
+    test('entrada 23:50 arredonda para domingo: start_date do dia seguinte',
+        () {
       final day = _day('2026-10-17', [
         _punch('in', 'check_in', '2026-10-17T23:50:00.000'),
         _punch('out', 'check_out', '2026-10-18T07:00:00.000'),
       ]);
-      expect(_columns(day), ['23:50', '07:00', null, null, null, null]);
-      expect(day['start_date'], '2026-10-17');
-      _expectHours(day, total: 7 + 10 / 60, extra100: 7 + 10 / 60);
+      expect(_columns(day), ['00:00', '07:00', null, null, null, null]);
+      expect(day['start_date'], '2026-10-18');
+      _expectHours(day, total: 7, extra100: 7);
 
       final normal = _day('2026-10-15', [
         _punch('in', 'check_in', '2026-10-15T08:00:00.000'),
@@ -627,7 +658,7 @@ void main() {
         _punch('in', 'check_in', '2026-10-15T08:10:00.000'),
         _punch('b1', 'break_start', '2026-10-15T12:00:00.000'),
       ]);
-      expect(_columns(day), ['08:10', null, null, null, null, null]);
+      expect(_columns(day), ['08:00', null, null, null, null, null]);
       _expectHours(day, total: 0);
     });
 
@@ -690,8 +721,8 @@ void main() {
         _punch('b2', 'break_end', '2026-10-15T12:40:00.000'),
         _punch('out', 'check_out', '2026-10-15T17:00:00.000'),
       ]);
-      expect(_columns(day), ['08:00', '12:00', '12:40', '17:00', null, null]);
-      _expectHours(day, total: 8 + 20 / 60, regular: 8 + 20 / 60);
+      expect(_columns(day), ['08:00', '12:00', '12:30', '17:00', null, null]);
+      _expectHours(day, total: 8.5, regular: 8.5);
     });
 
     test('pausas no mesmo horario: de 0 min e uma emendada na outra', () {
@@ -795,9 +826,9 @@ void main() {
       ]);
       expect(appDay.keys, ['2026-10-15']);
       expect(_columns(appDay['2026-10-15']!),
-          ['08:01', '17:02', '19:30', '20:00', '21:00', '07:00']);
+          ['08:00', '17:00', '19:30', '20:00', '21:00', '07:00']);
       _expectHours(appDay['2026-10-15']!,
-          total: 19.5 + 1 / 60, regular: 12.5 + 1 / 60, extra100: 7);
+          total: 19.5, regular: 12.5, extra100: 7);
 
       // 06:50-16:00 e 19:00-07:00, tudo no lote (dois lancamentos): a
       // saida 07:00 da noite fica no dia 15, sem nada para adivinhar.
@@ -809,9 +840,9 @@ void main() {
       ]);
       expect(batchDay.keys, ['2026-10-14']);
       expect(_columns(batchDay['2026-10-14']!),
-          ['06:50', '16:00', '19:00', '20:00', '21:00', '07:00']);
+          ['07:00', '16:00', '19:00', '20:00', '21:00', '07:00']);
       _expectHours(batchDay['2026-10-14']!,
-          total: 20 + 10 / 60, regular: 13 + 10 / 60, extra100: 7);
+          total: 20, regular: 13, extra100: 7);
     });
 
     test('so a saida, na data real, corrige o "Esqueci" da noite anterior',
@@ -1003,15 +1034,15 @@ void main() {
     ];
     final days = _workDays(records);
     expect(days.keys, ['2026-11-14']);
-    // 10:04 ate 07:00 (20h56) menos a pausa (jantar) e o almoco automatico.
-    expect(days['2026-11-14']!['total_hours'], closeTo(18 + 56 / 60, 1e-9));
+    // 10:00 ate 07:00 (21h) menos a pausa (jantar) e o almoco automatico.
+    expect(days['2026-11-14']!['total_hours'], 19.0);
     // A saida lancada no lote novo (Pendencias) tambem fecha.
     final batch = _workDays([
       records.first,
       _batch('out2', 'check_out', '2026-11-15T07:00:00.000'),
     ]);
     // Sem pausa batida: almoco e jantar automaticos.
-    expect(batch['2026-11-14']!['total_hours'], closeTo(18 + 56 / 60, 1e-9));
+    expect(batch['2026-11-14']!['total_hours'], 19.0);
   });
 
   group('estagiario e hora corrida (01/12/2026)', () {
@@ -1026,11 +1057,11 @@ void main() {
         _punch('a', 'check_in', '2026-11-04T11:57:43'),
         _punch('b', 'check_out', '2026-11-04T19:30:00'),
       ]);
-      expect((day['check_in'], day['check_out']), ('11:57', '19:30'));
-      expect(day['total_hours'], closeTo(7 + 33 / 60, 1e-9));
-      // 13:30-19:30 normais; 11:57-13:30 fora do horario do estagiario.
+      expect((day['check_in'], day['check_out']), ('12:00', '19:30'));
+      expect(day['total_hours'], 7.5);
+      // 13:30-19:30 normais; 12:00-13:30 fora do horario do estagiario.
       expect(day['regular_hours'], 6.0);
-      expect(day['overtime_hours'], closeTo(1 + 33 / 60, 1e-9));
+      expect(day['overtime_hours'], 1.5);
     });
 
     test('ficou ate 21:30: sem jantar descontado', () {
@@ -1057,9 +1088,8 @@ void main() {
         _punch('b', 'check_out', '2026-11-04T19:30:00'),
       ]);
       final entry = grouped.entries.single;
-      // 11:57-19:30 (7h33) menos o almoco 12-13.
       expect(computeWorkDay(entry.key, entry.value, 'employee')['total_hours'],
-          closeTo(6 + 33 / 60, 1e-9));
+          6.5);
     });
   });
 }
