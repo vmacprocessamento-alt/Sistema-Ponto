@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../utils/field_day.dart';
 import '../utils/timesheet.dart' show isHoliday;
 import '../utils/work_schedule_rules.dart' show isInternProfile;
 
@@ -48,6 +49,10 @@ class _MonthOverviewState extends State<MonthOverview> {
   late DateTime _month;
   DateTime? _selected;
   List<Map<String, dynamic>> _days = [];
+
+  /// Projeto, FOLGA ou Outro de cada dia (equipe de campo do dia,
+  /// 01/12/2026), por yyyy-MM-dd.
+  Map<String, FieldDayMark> _marks = const {};
   Map<String, dynamic> _summary = {};
 
   DateTime get _now => MonthOverview.debugNow?.call() ?? DateTime.now();
@@ -85,9 +90,17 @@ class _MonthOverviewState extends State<MonthOverview> {
               endDate: end.toIso8601String(),
               userId: widget.user['id'],
             );
+      final marks = loader != null
+          ? {
+              for (final entry
+                  in ((data['field_days'] as Map?) ?? const {}).entries)
+                entry.key.toString(): FieldDayMark.fromJson(entry.value as Map),
+            }
+          : await _loadMarks(start, end);
       // Trocou de mes no meio da leitura: descarta o resultado velho.
       if (!mounted || month != _month) return;
       setState(() {
+        _marks = marks;
         _days = (data['daily_records'] as List)
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
@@ -100,6 +113,20 @@ class _MonthOverviewState extends State<MonthOverview> {
         _error = e.toString().replaceFirst('Exception: ', '');
         _isLoading = false;
       });
+    }
+  }
+
+  /// Marcacoes do periodo. Estagiario nao tem; erro nao derruba o Dash.
+  Future<Map<String, FieldDayMark>> _loadMarks(
+      DateTime start, DateTime end) async {
+    final userId = widget.user['id']?.toString();
+    if (_isIntern || userId == null) return const {};
+    try {
+      return await _apiService.getFieldDays(
+          userId: userId, start: start, end: end);
+    } catch (e) {
+      debugPrint('Marcacoes da equipe de campo indisponiveis: $e');
+      return const {};
     }
   }
 
@@ -944,6 +971,7 @@ class _MonthOverviewState extends State<MonthOverview> {
     final future = d.isAfter(_today);
     final holiday = isHoliday(d);
     final workday = _isWorkday(d);
+    final folga = _marks[_key(d)]?.status == FieldDayStatus.folga;
 
     // Rotulo e cor do dia. Sem meta (quem faz o proprio horario): dia com
     // hora em azul, o resto neutro; "falta" e "abaixo" so no estagiario.
@@ -962,6 +990,9 @@ class _MonthOverviewState extends State<MonthOverview> {
       } else {
         color = _orange;
       }
+    } else if (folga) {
+      label = 'FOLGA';
+      color = _muted;
     } else if (holiday) {
       label = 'fer.';
       color = _purple;
@@ -1001,6 +1032,11 @@ class _MonthOverviewState extends State<MonthOverview> {
                   fontWeight: FontWeight.bold,
                   color: color,
                   fontFeatures: const [FontFeature.tabularFigures()])),
+          // Folga marcada num dia que tem horas: as horas e a etiqueta.
+          if (inside && folga && worked > 0)
+            const Text('FOLGA',
+                style: TextStyle(
+                    fontSize: 8, color: _muted, fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -1051,6 +1087,7 @@ class _MonthOverviewState extends State<MonthOverview> {
     final outsideHours =
         _isIntern ? (overtime - premium).clamp(0.0, 24.0).toDouble() : 0.0;
     final extras = _isIntern ? premium : overtime;
+    final mark = _marks[_key(d)];
 
     String message;
     if (worked > 0 || periods.isNotEmpty) {
@@ -1092,9 +1129,17 @@ class _MonthOverviewState extends State<MonthOverview> {
             ],
           ),
           const SizedBox(height: 6),
-          if (message.isNotEmpty)
+          if (mark != null) ...[
+            Text(mark.label,
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: wineColor)),
+            const SizedBox(height: 4),
+          ],
+          if (message.isNotEmpty && mark == null)
             Text(message, style: const TextStyle(fontSize: 13, color: _muted))
-          else ...[
+          else if (message.isEmpty) ...[
             Text(
               _isDailyMode
                   ? 'Diária (horário padrão): ${periods.join('  ·  ')}'

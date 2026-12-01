@@ -230,4 +230,23 @@ void main() {
     expect(temTexto('a compensar'), isFalse);
     expect(temTexto('feriado incluído'), isFalse);
   });
+
+  testWidgets(
+      'dia de folga mostra FOLGA e o detalhe mostra o projeto (01/12/2026)',
+      (tester) async {
+    MonthOverview.debugLoader = (start, end) async => {
+          'daily_records': dias,
+          'summary': {'total_hours': '22.0', 'total_50': '3.5'},
+          'field_days': {
+            '2026-10-13': {'status': 'project', 'project': 'Obra Taguatinga'},
+            '2026-10-20': {'status': 'folga'},
+          },
+        };
+    await abrir(tester, {'id': 'u1', 'role': 'employee', 'job_title': 'Operador'});
+
+    expect(find.text('FOLGA'), findsOneWidget);
+    await tester.tap(find.text('11h30'));
+    await tester.pumpAndSettle();
+    expect(temTexto('Projeto: Obra Taguatinga'), isTrue);
+  });
 }
