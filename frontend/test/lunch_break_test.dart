@@ -29,4 +29,38 @@ void main() {
     expect(lockAt(20, 0), isNull); // jantar
     expect(lockAt(12, 0, intern: true), isNull); // estagiario e hora corrida
   });
+
+  test('refeicao declarada fecha com 1h, de dia ou de noite', () {
+    final dinner = DateTime(2026, 12, 2, 19, 40);
+    expect(breakMeal(start: dinner, intern: false, meal: mealDinner),
+        mealDinner);
+    expect(breakAutoCloseAfter(start: dinner, intern: false, meal: mealDinner),
+        const Duration(hours: 1));
+    // Almoco declarado fora do horario tambem (almoco tardio).
+    expect(
+        breakAutoCloseAfter(
+            start: DateTime(2026, 12, 2, 16), intern: false, meal: mealLunch),
+        const Duration(hours: 1));
+  });
+
+  test('pausa sem refeicao: almoco pelo horario, o resto com 3h', () {
+    expect(breakMeal(start: start, intern: false), mealLunch);
+    expect(breakAutoCloseAfter(start: start, intern: false),
+        const Duration(hours: 1));
+    final coffee = DateTime(2026, 12, 2, 9, 30);
+    expect(breakMeal(start: coffee, intern: false), isNull);
+    expect(breakAutoCloseAfter(start: coffee, intern: false),
+        const Duration(hours: 3));
+    // Estagiario: sempre 3h, mesmo com refeicao.
+    expect(breakAutoCloseAfter(start: start, intern: true, meal: mealLunch),
+        const Duration(hours: 3));
+    expect(breakMeal(start: start, intern: false, meal: 'cafe'), mealLunch);
+  });
+
+  test('nomes na tela', () {
+    expect(mealName(mealLunch), 'Almoço');
+    expect(mealName(mealDinner), 'Janta');
+    expect(mealClosedTitle(mealDinner), 'Janta encerrada');
+    expect(mealClosedTitle(mealLunch), 'Almoço encerrado');
+  });
 }

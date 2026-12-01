@@ -2225,6 +2225,63 @@ class PunchSecurityTest(unittest.TestCase):
             "user_id": "u1", "record_type": record_type, "timestamp": self.wall(moment), **extra,
         }
 
+    def test_meal_is_stored_only_on_a_break_start(self):
+        # 01/12/2026: "Abrir almoco" e "Abrir janta" mandam a refeicao.
+        now = self.utc_now()
+        self.add("entrada1", "check_in", now - timedelta(hours=3))
+        result = self.punch(record_type="break_start", meal="janta", timestamp=self.wall(now))
+        self.assertEqual(self.stored(result["id"])["meal"], "janta")
+        self.assertEqual(self.refused(self.punch, record_type="break_end", meal="almoco"), "Refeicao invalida.")
+        self.assertEqual(self.refused(self.punch, record_type="entry_3", meal="cafe"), "Refeicao invalida.")
+
+    def test_meal_closes_by_itself_after_one_hour(self):
+        now = self.utc_now()
+        self.db.store["users"] = {"u1": dict(self.employee), "u2": dict(self.intern)}
+        self.add("entrada1", "check_in", now - timedelta(hours=5))
+        self.add("janta001", "break_start", now - timedelta(minutes=50), meal="janta")
+        self.assertTrue(main._run_auto_close_breaks())
+        self.assertNotIn("autoclose_janta001", self.db.store["time_records"])
+
+        started = now - timedelta(hours=1, minutes=10)
+        self.add("janta001", "break_start", started, meal="janta")
+        self.assertTrue(main._run_auto_close_breaks())
+        closed = self.stored("autoclose_janta001")
+        self.assertEqual(closed["timestamp"], self.wall(started + timedelta(hours=1)))
+        self.assertEqual(closed["meal"], "janta")
+        self.assertIn("janta", closed["notes"])
+
+        # Estagiario: a pausa segue fechando so depois de 3h.
+        self.db.store["time_records"] = {}
+        self.add("pausa002", "break_start", started, user_id="u2", meal="almoco")
+        self.assertTrue(main._run_auto_close_breaks())
+        self.assertNotIn("autoclose_pausa002", self.db.store["time_records"])
+
+    def test_old_app_lunch_break_closes_after_one_hour(self):
+        # Pausa sem refeicao (app antigo) no horario do almoco: tambem 1h.
+        now = self.utc_now()
+        self.db.store["users"] = {"u1": dict(self.employee)}
+        self.add("entrada1", "check_in", now - timedelta(hours=5))
+        self.add("pausa001", "break_start", now - timedelta(hours=1, minutes=10))
+        with mock.patch.object(main, "_is_lunch_break_start", lambda start: True):
+            self.assertTrue(main._run_auto_close_breaks())
+        self.assertEqual(self.stored("autoclose_pausa001")["meal"], "almoco")
+        # Fora do horario do almoco, a pausa comum segue com 3h.
+        self.db.store["time_records"].pop("autoclose_pausa001")
+        with mock.patch.object(main, "_is_lunch_break_start", lambda start: False):
+            self.assertTrue(main._run_auto_close_breaks())
+        self.assertNotIn("autoclose_pausa001", self.db.store["time_records"])
+
+    def test_app_auto_return_of_a_meal_after_one_hour(self):
+        now = self.utc_now()
+        self.add("entrada1", "check_in", now - timedelta(hours=5))
+        started = now - timedelta(hours=1, minutes=5)
+        self.add("almoco01", "break_start", started, meal="almoco")
+        result = self.punch(record_type="break_end", kind="auto_break_close", ref_record_id="almoco01",
+                            latitude=None, longitude=None)
+        self.assertEqual((result["status"], result["id"]), ("created", "autoclose_almoco01"))
+        record = self.stored("autoclose_almoco01")
+        self.assertEqual((record["timestamp"], record["meal"]), (self.wall(started + timedelta(hours=1)), "almoco"))
+
     def test_real_break_return_from_offline_queue_replaces_the_automatic_one(self):
         # Pausa as 03:58; o retorno das 04:50 ficou na fila offline e chegou
         # depois de o sistema fechar a pausa sozinho (04:58, 1h): vale o real.

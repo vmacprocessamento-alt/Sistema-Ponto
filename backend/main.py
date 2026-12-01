@@ -1754,6 +1754,53 @@ _AUTO_CLOSE_MAX_AGE = timedelta(days=2)   # ignora pausas antigas demais
 # rodada estoura a cota diaria de leituras (foi o que derrubou a auth).
 _AUTO_CLOSE_WINDOW = timedelta(hours=10)
 
+# REFEICAO DE 1H (01/12/2026, decisao do gestor): na equipe de campo as
+# pausas sao so "Abrir almoco" e "Abrir janta" (campo meal da batida), sem
+# botao de voltar: a refeicao fecha sozinha com 1h, e ninguem erra a volta.
+# Pausa sem meal (app antigo) que comeca entre 10:00 e 15:00 (hora de parede
+# da batida) conta como almoco e fecha com 1h tambem; as outras e as do
+# estagiario seguem com 3h.
+_LUNCH_CLOSE_AFTER = timedelta(hours=1)
+
+def _is_lunch_break_start(start: datetime) -> bool:
+    return 10 <= start.hour < 15
+
+def _break_meal(user_data: Optional[dict], start: datetime, meal: Optional[str] = None) -> Optional[str]:
+    """Refeicao da pausa aberta desde [start]: a declarada, ou "almoco" pelo
+    horario. None para estagiario, cadastro desconhecido ou pausa comum."""
+    if not user_data or _is_intern_profile(user_data):
+        return None
+    if meal in _MEALS:
+        return meal
+    return "almoco" if _is_lunch_break_start(start) else None
+
+def _break_close_after(user_data: Optional[dict], start: datetime, meal: Optional[str] = None) -> timedelta:
+    """Depois de quanto tempo a pausa aberta desde [start] fecha sozinha.
+    Sem cadastro conhecido fica nas 3h."""
+    if _break_meal(user_data, start, meal):
+        return _LUNCH_CLOSE_AFTER
+    return _AUTO_CLOSE_AFTER
+
+def _auto_close_texts(meal: Optional[str]) -> dict:
+    """Observacao do retorno automatico e aviso para a pessoa."""
+    if meal == "janta":
+        return {
+            "notes": "Retorno automatico da janta (completou 1h)",
+            "title": "Janta encerrada",
+            "body": "Sua janta completou 1 hora e foi encerrada automaticamente.",
+        }
+    if meal == "almoco":
+        return {
+            "notes": "Retorno automatico do almoco (completou 1h)",
+            "title": "Almoço encerrado",
+            "body": "Seu almoço completou 1 hora e foi encerrado automaticamente.",
+        }
+    return {
+        "notes": "Retorno automatico (pausa excedeu 3h; ajustado para 1h)",
+        "title": "Pausa encerrada",
+        "body": "Sua pausa excedeu 3h e foi fechada automaticamente com 1 hora de pausa.",
+    }
+
 def _to_local_naive(value: Optional[str]) -> Optional[datetime]:
     if not value:
         return None
@@ -1804,8 +1851,18 @@ def _run_auto_close_breaks(window: timedelta = _AUTO_CLOSE_WINDOW) -> bool:
         # Pausa batida em outro fuso (MT, uma hora antes de Brasilia): a idade
         # se mede no fuso dela, senao fechava com 2h em vez de 3h.
         age = _record_wall_now(last, now) - start
-        if age < _AUTO_CLOSE_AFTER or age > _AUTO_CLOSE_MAX_AGE:
+        if age < _LUNCH_CLOSE_AFTER or age > _AUTO_CLOSE_MAX_AGE:
             continue
+        # So quem tem pausa aberta ha mais de 1h custa a leitura do cadastro.
+        try:
+            user_doc = db.collection("users").document(uid).get()
+            user_data = (user_doc.to_dict() or {}) if user_doc.exists else None
+        except Exception:
+            user_data = None
+        meal = _break_meal(user_data, start, last.get("meal"))
+        if age < _break_close_after(user_data, start, meal):
+            continue
+        texts = _auto_close_texts(meal)
 
         close_type = "break_end" if ltype == "break_start" else "exit_3"
         close_at = start + _AUTO_CLOSE_DURATION
@@ -1817,22 +1874,17 @@ def _run_auto_close_breaks(window: timedelta = _AUTO_CLOSE_WINDOW) -> bool:
                 "record_type": close_type,
                 "timestamp": _local_iso(close_at),
                 "location": "Sistema (Auto)",
-                "notes": "Retorno automatico (pausa excedeu 3h; ajustado para 1h) [servidor]",
+                "notes": f"{texts['notes']} [servidor]",
                 "auto_closed": True,
+                **({"meal": meal} if meal else {}),
                 **_copy_zone_fields(last),
                 **({"shift_entry_id": last["shift_entry_id"]} if last.get("shift_entry_id") else {}),
                 "created_at": firestore.SERVER_TIMESTAMP,
             })
             _create_user_notification(
-                db, uid, "Pausa encerrada",
-                "Sua pausa excedeu 3h e foi fechada automaticamente com 1 hora de pausa.",
-                "break_auto_closed", "",
+                db, uid, texts["title"], texts["body"], "break_auto_closed", "",
             )
-            _send_user_push(
-                uid, "Pausa encerrada",
-                "Sua pausa excedeu 3h e foi fechada automaticamente.",
-                {"type": "break_auto_closed"},
-            )
+            _send_user_push(uid, texts["title"], texts["body"], {"type": "break_auto_closed"})
             print(f"[auto-close] pausa fechada para {uid} (inicio {last.get('timestamp')})")
         except Exception as exc:
             print(f"[auto-close] falha ao fechar pausa de {uid}: {exc}")
@@ -3614,7 +3666,11 @@ class TimeRecordPunchRequest(BaseModel):
     server_anchor: Optional[str] = None
     device_anchor: Optional[str] = None
     anchor_elapsed_ms: Optional[int] = None
+    # Refeicao da pausa (01/12/2026): "almoco" ou "janta", no inicio da pausa
+    # da equipe de campo. A pausa fecha sozinha com 1h (_break_close_after).
+    meal: Optional[str] = None
 
+_MEALS = {"almoco", "janta"}
 _PUNCH_TYPES = {"check_in", "check_out", "break_start", "break_end", "entry_3", "exit_3"}
 _BREAK_CLOSE_TYPE = {"break_start": "break_end", "entry_3": "exit_3"}
 _FORGOTTEN_EXIT_NOTES = "Saida esquecida: o gestor precisa lancar o horario real"
@@ -3672,6 +3728,8 @@ def time_record_punch_endpoint(
         raise HTTPException(status_code=400, detail="Tipo de batida invalido.")
     if _is_intern_profile(user) and record_type in {"check_in", "check_out"} and payload.kind is None:
         raise HTTPException(status_code=400, detail="Entrada e saida do estagiario seguem o horario controlado.")
+    if payload.meal is not None and (payload.meal not in _MEALS or record_type not in _BREAK_CLOSE_TYPE):
+        raise HTTPException(status_code=400, detail="Refeicao invalida.")
 
     db = get_firestore_admin()
     user_id = user["id"]
@@ -3730,8 +3788,10 @@ def time_record_punch_endpoint(
         started = _to_local_naive(str(last.get("timestamp")))
         # A pausa se mede no fuso em que foi batida.
         wall_now = _record_wall_now(last, server_now.replace(tzinfo=None))
-        if started is None or wall_now - started < _AUTO_CLOSE_AFTER:
-            return {"status": "skipped", "detail": "A pausa ainda nao passou de 3 horas."}
+        meal = _break_meal(user, started, last.get("meal")) if started else None
+        close_after = _break_close_after(user, started, meal) if started else _AUTO_CLOSE_AFTER
+        if started is None or wall_now - started < close_after:
+            return {"status": "skipped", "detail": "A pausa ainda nao completou o tempo para fechar sozinha."}
         doc_id = f"autoclose_{break_id}"
         # Mesmo id do job do backend que fecha pausas: os dois gravam o mesmo ponto.
         return existing_or_none(doc_id) or _save_punch(db, doc_id, {
@@ -3739,8 +3799,9 @@ def time_record_punch_endpoint(
             "record_type": _BREAK_CLOSE_TYPE[last["record_type"]],
             "timestamp": _local_iso(started + _AUTO_CLOSE_DURATION),
             "location": "Sistema (Auto)",
-            "notes": "Retorno automatico (pausa excedeu 3h; ajustado para 1h)",
+            "notes": _auto_close_texts(meal)["notes"],
             "auto_closed": True,
+            **({"meal": meal} if meal else {}),
             **_copy_zone_fields(last),
             **({"shift_entry_id": last["shift_entry_id"]} if last.get("shift_entry_id") else {}),
             "created_at": firestore.SERVER_TIMESTAMP,
@@ -3815,6 +3876,8 @@ def time_record_punch_endpoint(
         "longitude": payload.longitude,
         "created_at": firestore.SERVER_TIMESTAMP,
     }
+    if payload.meal:
+        record["meal"] = payload.meal
     if record_type != "check_in":
         record.update(_shift_link_fields(open_shift, attempted, record_type))
     if payload.utc_offset_minutes is not None or shift_zone_locked:

@@ -168,6 +168,32 @@ void main() {
     });
   });
 
+  group('almoco e janta declarados no botao (01/12/2026)', () {
+    test('a janta das 15:50 nao vira almoco nem deixa o jantar 20-21', () {
+      List<Map<String, dynamic>> day({required bool declared}) => [
+            _punch('in', 'check_in', '2026-12-02T13:00:00.000'),
+            {
+              ..._punch('j1', 'break_start', '2026-12-02T15:50:00.000'),
+              if (declared) 'meal': 'janta',
+            },
+            {
+              ..._punch('autoclose_j1', 'break_end', '2026-12-02T16:50:00.000'),
+              'auto_closed': true,
+              if (declared) 'meal': 'janta',
+            },
+            _punch('out', 'check_out', '2026-12-02T22:00:00.000'),
+          ];
+      // 9h menos a janta.
+      final declared = _day('2026-12-02', day(declared: true));
+      expect(_columns(declared),
+          ['13:00', '15:50', '16:50', '22:00', null, null]);
+      _expectHours(declared, total: 8, regular: 8);
+      // Sem a refeicao no ponto (app antigo), a pausa das 15:50 era tratada
+      // como almoco e o jantar 20-21 tambem saia.
+      expect(_day('2026-12-02', day(declared: false))['total_hours'], 7);
+    });
+  });
+
   group('isHoliday', () {
     test('Consciencia Negra e feriado so a partir de 2024', () {
       expect(isHoliday(DateTime(2026, 11, 20)), isTrue);

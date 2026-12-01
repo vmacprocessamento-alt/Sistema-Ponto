@@ -87,6 +87,19 @@ void main() {
         isEmpty);
   });
 
+  test('almoco e janta fecham sozinhos com 1h: nao e pendencia (01/12/2026)',
+      () {
+    expect(
+        issues([
+          _p('a', 'check_in', '2026-11-11T08:00:00'),
+          _p('p', 'break_start', '2026-11-11T12:00:00', {'meal': 'almoco'}),
+          _p('autoclose_p', 'break_end', '2026-11-11T13:00:00',
+              {'auto_closed': true, 'meal': 'almoco'}),
+          _p('d', 'check_out', '2026-11-11T17:00:00'),
+        ]),
+        isEmpty);
+  });
+
   test('o caso da Crys antes da correcao: Esqueci e pausa solta no dia seguinte',
       () {
     final found = issues([

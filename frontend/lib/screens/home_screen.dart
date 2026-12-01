@@ -26,7 +26,7 @@ enum _CarriedExit { now, forgot }
 /// pausa ou retorno) e se a saida vale.
 class _PunchOptions {
   const _PunchOptions(this.mainAction, this.mainLabel, this.canExit,
-      {this.lockedUntil});
+      {this.lockedUntil, this.meals = const [], this.waiting = false});
 
   final String? mainAction;
   final String mainLabel;
@@ -35,9 +35,30 @@ class _PunchOptions {
   /// Volta do almoco travada ate esta hora (lunch_break.dart).
   final DateTime? lockedUntil;
 
-  bool allows(String type) =>
-      lockedUntil == null &&
-      (type == mainAction || (canExit && type == 'check_out'));
+  /// Equipe de campo fora de pausa: "Abrir almoco" e "Abrir janta" no lugar
+  /// do botao de pausa (lunch_break.dart).
+  final List<_MealOption> meals;
+
+  /// Refeicao em andamento: o botao so informa (fecha sozinho com 1h).
+  final bool waiting;
+
+  bool allows(String type, {String? meal}) {
+    if (lockedUntil != null || waiting) return false;
+    if (meal != null) {
+      return meals.any((option) => option.type == type && option.meal == meal);
+    }
+    return type == mainAction || (canExit && type == 'check_out');
+  }
+}
+
+class _MealOption {
+  const _MealOption(this.type, this.meal);
+
+  /// break_start (primeira pausa do turno) ou entry_3 (segunda).
+  final String type;
+  final String meal;
+
+  String get label => 'ABRIR ${mealName(meal).toUpperCase()}';
 }
 
 class HomeScreen extends StatefulWidget {
@@ -214,10 +235,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               last['record_type'] == 'entry_3') &&
           _breakKey(last) != _autoClosedBreakKey) {
         final startTime = DateTime.parse(last['timestamp']);
-        final diff = now.difference(startTime).inMinutes;
+        // Refeicao da equipe de campo fecha com 1h; as outras pausas com 3h
+        // (lunch_break.dart).
+        final after = breakAutoCloseAfter(
+            start: startTime.toLocal(),
+            intern: _isInternUser,
+            meal: last['meal']?.toString());
 
-        if (diff >= 180) {
-          _autoCloseBreak(last);
+        if (now.difference(startTime) >= after) {
+          _autoCloseBreak(last, after);
         }
       }
     }
@@ -239,8 +265,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _breakKey(dynamic breakStart) =>
       (breakStart['id'] ?? breakStart['timestamp']).toString();
 
-  Future<void> _autoCloseBreak(dynamic breakStart) async {
+  Future<void> _autoCloseBreak(dynamic breakStart, Duration after) async {
     _isAutoClosingBreak = true;
+    final meal = breakMeal(
+        start: DateTime.parse(breakStart['timestamp'].toString()).toLocal(),
+        intern: _isInternUser,
+        meal: breakStart['meal']?.toString());
     final String returnType =
         breakStart['record_type'] == 'break_start' ? 'break_end' : 'exit_3';
     final closedAt = DateTime.parse(breakStart['timestamp'].toString())
@@ -258,13 +288,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _breakKey(last) != _breakKey(breakStart) ||
           DateTime.now()
                   .difference(DateTime.parse(last['timestamp'].toString())) <
-              const Duration(hours: 3)) {
+              after) {
         return;
       }
       await _apiService.createTimeRecord(
         recordType: returnType,
         timestamp: closedAt.toIso8601String(),
-        notes: "Retorno automatico (pausa excedeu 3h; ajustado para 1h)",
+        notes: meal != null
+            ? "Retorno automatico ${meal == mealDinner ? 'da janta' : 'do almoco'} (completou 1h)"
+            : "Retorno automatico (pausa excedeu 3h; ajustado para 1h)",
         location: "Sistema (Auto)",
         // O backend confere a pausa e grava com o mesmo id do job que fecha
         // pausas esquecidas: o job, este aparelho e qualquer outro gravam o
@@ -285,6 +317,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _isAutoClosingBreak = false;
     }
 
+    if (meal != null) {
+      // Refeicao fechando sozinha com 1h e o combinado: so avisa.
+      try {
+        await NotificationService.showMealClosed(
+            title: mealClosedTitle(meal), closedAt: closedAt);
+      } catch (e) {
+        debugPrint('Aviso de refeicao encerrada indisponivel: $e');
+      }
+      if (mounted) {
+        _showSuccess('${mealClosedTitle(meal)} às '
+            '${DateFormat('HH:mm').format(closedAt)}: você voltou ao serviço.');
+      }
+      return;
+    }
     try {
       await NotificationService.showBreakAutoClosed(closedAt: closedAt);
     } catch (e) {
@@ -769,6 +815,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       return;
     }
 
+    final meal = last['meal']?.toString();
+    if ((last['record_type'] == 'break_start' ||
+            last['record_type'] == 'entry_3') &&
+        meals.contains(meal)) {
+      _currentStatus = meal == mealDinner ? "Na janta" : "No almoço";
+      return;
+    }
     switch (last['record_type']) {
       case 'check_in':
         _currentStatus = "Em serviço";
@@ -868,6 +921,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     DateTime? timestamp,
     String? notes,
     String? location,
+    String? meal,
   }) async {
     // Trava de reentrada: evita duplo-registro por toque duplo no botao.
     if (_punchInFlight) return;
@@ -909,7 +963,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() => _punchInFlight = false);
       return;
     }
-    if (!_punchOptions().allows(type)) {
+    if (!_punchOptions().allows(type, meal: meal)) {
       _showError(
           'A tela estava desatualizada. Confira o status e tente de novo.');
       setState(() => _punchInFlight = false);
@@ -962,7 +1016,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!(type == 'check_out' && _carriedOpenShiftStart != null)) {
       final confirmed = await confirmPunch(
         context,
-        label: _getRecordLabel(type),
+        label: _getRecordLabel(type, meal: meal),
         at: tappedAt,
         warning: type == 'check_in' && _closedShiftToday
             ? 'Você já encerrou um turno hoje. Confirme só se está '
@@ -1080,6 +1134,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           punchKind: forgottenExit ? 'forgotten_exit' : null,
           refRecordId: forgottenShiftId,
           clockAnchor: clockAnchor,
+          meal: meal,
         );
       }
 
@@ -1088,7 +1143,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _showSuccess(
             'Sem internet. Registro salvo no aparelho para sincronizar depois.');
       } else {
-        _showSuccess('Registro de ${_getRecordLabel(type)} salvo com sucesso!');
+        _showSuccess(
+            'Registro de ${_getRecordLabel(type, meal: meal)} salvo com sucesso!');
         unawaited(_trySyncOfflineRecords());
         // Registrou ponto: confere se ha versao nova (no maximo 1x a cada
         // 5 min). Ela baixa por tras e entra quando a pessoa parar de mexer.
@@ -1480,7 +1536,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ));
   }
 
-  String _getRecordLabel(String type) {
+  String _getRecordLabel(String type, {String? meal}) {
+    // Refeicao da equipe de campo: o inicio e a volta automatica levam o
+    // campo meal (lunch_break.dart).
+    if (meal != null && meals.contains(meal)) {
+      final name = mealName(meal);
+      if (type == 'break_start' || type == 'entry_3') return '$name (início)';
+      if (type == 'break_end' || type == 'exit_3') return '$name (fim)';
+    }
     switch (type) {
       case 'check_in':
         return 'Entrada';
@@ -2044,14 +2107,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             r['record_type'] == 'break_start' || r['record_type'] == 'entry_3')
         .length;
     if ((last == 'check_in' || last == 'break_end') && breakStarts < 2) {
-      return _PunchOptions(breakStarts == 0 ? 'break_start' : 'entry_3',
-          'INICIAR PAUSA ${breakStarts + 1}', true);
+      final nextType = breakStarts == 0 ? 'break_start' : 'entry_3';
+      if (!_isInternUser) {
+        // Equipe de campo: so almoco e janta, uma de cada por turno.
+        final taken = {
+          for (final r in currentSessionRecords)
+            if (r['record_type'] == 'break_start' ||
+                r['record_type'] == 'entry_3')
+              r['meal']?.toString(),
+        };
+        return _PunchOptions(null, '', true, meals: [
+          for (final meal in const [mealLunch, mealDinner])
+            if (!taken.contains(meal)) _MealOption(nextType, meal),
+        ]);
+      }
+      return _PunchOptions(nextType, 'INICIAR PAUSA ${breakStarts + 1}', true);
     }
     if (last == 'break_start' || last == 'entry_3') {
       final returnType = last == 'break_start' ? 'break_end' : 'exit_3';
       final start =
           DateTime.tryParse(_todayRecords.last['timestamp'].toString())
               ?.toLocal();
+      final meal = _todayRecords.last['meal']?.toString();
+      if (!_isInternUser && start != null && meals.contains(meal)) {
+        // Refeicao: sem botao de voltar, fecha sozinha com 1h
+        // (_checkAutoActions).
+        final until = start.add(lunchBreakMinimum);
+        final name = mealName(meal!).toUpperCase();
+        return _PunchOptions(
+            null,
+            DateTime.now().isBefore(until)
+                ? '$name ATÉ ${DateFormat('HH:mm').format(until)} · FECHA SOZINHO'
+                : 'ENCERRANDO $name...',
+            false,
+            waiting: true);
+      }
       final locked = start == null
           ? null
           : lunchReturnLockedUntil(
@@ -2079,8 +2169,49 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final options = _punchOptions();
     final breakAction = options.mainAction;
 
+    final mealButtonStyle = ElevatedButton.styleFrom(
+        backgroundColor: wineColor,
+        foregroundColor: Colors.white,
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)));
+
     return Column(
       children: [
+        if (options.meals.isNotEmpty)
+          SizedBox(
+            height: 50,
+            child: Row(
+              children: [
+                for (final (i, meal) in options.meals.indexed) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _punchInFlight
+                          ? null
+                          : () => _registerPunch(meal.type, meal: meal.meal),
+                      style: mealButtonStyle,
+                      child: Text(meal.label,
+                          style: const TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        if (options.waiting)
+          SizedBox(
+            width: double.infinity,
+            height: 50,
+            child: ElevatedButton(
+              onPressed: null,
+              style: mealButtonStyle,
+              child: Text(options.mainLabel,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.bold)),
+            ),
+          ),
         if (breakAction != null)
           SizedBox(
             width: double.infinity,
@@ -2269,7 +2400,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 child: Icon(icon, color: iconColor, size: 18),
               ),
               const SizedBox(width: 12),
-              Text(_getRecordLabel(type),
+              Text(_getRecordLabel(type, meal: record['meal']?.toString()),
                   style: TextStyle(
                       color: theme.textTheme.bodyMedium?.color,
                       fontSize: 14,

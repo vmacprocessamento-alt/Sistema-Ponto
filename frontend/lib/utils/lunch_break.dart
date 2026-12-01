@@ -1,5 +1,11 @@
-/// PAUSA DO ALMOCO DE NO MINIMO 1H NA TELA (01/12/2026, decisao do gestor).
+/// REFEICAO DE 1H NA TELA (01/12/2026, decisoes do gestor).
 ///
+/// Na equipe de campo as pausas sao so "Abrir almoco" e "Abrir janta": a
+/// batida leva a refeicao (campo meal) e nao ha botao de voltar. A refeicao
+/// fecha sozinha com 1h (aqui no app e no job do servidor), para ninguem
+/// errar a volta. Estagiario segue com as pausas de sempre.
+///
+/// Antes disso (e para pausa sem refeicao, de app antigo):
 /// Na equipe de campo todo mundo almoca 1h: o botao de voltar da pausa do
 /// almoco so libera 1h depois do inicio. A pausa e o almoco quando comeca
 /// entre 10:00 e 15:00 (a do cafe das 9h e a do jantar ficam livres). Quem
@@ -24,3 +30,39 @@ DateTime? lunchReturnLockedUntil({
   final until = start.add(lunchBreakMinimum);
   return now.isBefore(until) ? until : null;
 }
+
+/// Refeicoes da equipe de campo (campo meal da batida de inicio da pausa).
+const String mealLunch = 'almoco';
+const String mealDinner = 'janta';
+const Set<String> meals = {mealLunch, mealDinner};
+
+/// Nome da refeicao para a tela.
+String mealName(String meal) => meal == mealDinner ? 'Janta' : 'Almoço';
+
+/// "Almoço encerrado" / "Janta encerrada".
+String mealClosedTitle(String meal) =>
+    meal == mealDinner ? 'Janta encerrada' : 'Almoço encerrado';
+
+/// A refeicao da pausa aberta desde [start]: a declarada na batida ou, sem
+/// ela (app antigo), o almoco pelo horario. Null para estagiario e pausa comum.
+String? breakMeal({
+  required DateTime start,
+  required bool intern,
+  String? meal,
+}) {
+  if (intern) return null;
+  if (meal != null && meals.contains(meal)) return meal;
+  return isLunchBreakStart(start) ? mealLunch : null;
+}
+
+/// Depois de quanto tempo a pausa aberta fecha sozinha: refeicao com 1h, as
+/// outras (e as do estagiario) com 3h. A mesma regra do backend
+/// (_break_close_after).
+Duration breakAutoCloseAfter({
+  required DateTime start,
+  required bool intern,
+  String? meal,
+}) =>
+    breakMeal(start: start, intern: intern, meal: meal) != null
+        ? lunchBreakMinimum
+        : const Duration(hours: 3);

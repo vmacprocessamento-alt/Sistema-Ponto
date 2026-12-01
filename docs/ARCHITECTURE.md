@@ -83,10 +83,19 @@ do fim do turno (`_fillLunchHour`). A pausa 13:00–13:30 do Guilherme em 14/11
 descontava só 30 min. O jantar segue igual (só o automático 20–21 quando o
 turno cobre a janela). Estagiário fica de fora.
 
-Na tela de bater ponto (`utils/lunch_break.dart`), a pausa da equipe de campo
-que começa entre 10:00 e 15:00 é o almoço: o botão de voltar fica travado
-("ALMOÇO: RETORNO ÀS 13:05") até 1h depois do início. Quem esquece de voltar
-segue a regra de sempre: a pausa aberta há 3h fecha sozinha com 1h.
+**Almoço e janta de 1h, fechando sozinhos** (01/12/2026, decisão do gestor:
+"para não ter mais erro"). Na tela de bater ponto da equipe de campo as pausas
+são só **ABRIR ALMOÇO** e **ABRIR JANTA** (uma de cada por turno, nas duas
+pausas da folha); a batida leva `meal` (`almoco`/`janta`). Não há botão de
+voltar: durante a refeição o botão mostra "ALMOÇO ATÉ 13:05 · FECHA SOZINHO" e,
+com 1h, o app grava o retorno automático (`auto_break_close`, 1h depois do
+início, com o mesmo `meal`). Com o app fechado, o job do servidor fecha igual
+(`_break_close_after`: refeição 1h; outras pausas e estagiário 3h). Na folha, a
+pausa com `meal` vai para a janela daquela refeição (12–13 ou 20–21), e o
+retorno automático de refeição não vira pendência. Pausa sem `meal` (app
+antigo) que começa entre 10:00 e 15:00 conta como almoço: volta travada até 1h
+(`lunchReturnLockedUntil`) e fecha sozinha com 1h. Estagiário segue com as
+pausas de sempre.
 
 No Dash do estagiário (`screens/month_overview.dart`), as horas esperadas são
 6h por dia de segunda a sexta, **sem os feriados nacionais** (01/12/2026): pelo
@@ -258,7 +267,9 @@ Plano gratuito (Spark: 50 mil leituras/dia). Por isso: consultas com filtro de
 data/tipo, recargas periódicas só com a tela à vista, backup incremental.
 
 ## Jobs do backend (lifespan)
-- **Fecha pausas vencidas** a cada 15 min.
+- **Fecha pausas vencidas** a cada 15 min: almoço e janta da equipe de campo
+  com 1h, as outras pausas (e as do estagiário) depois de 3h; o retorno fica
+  1h depois do início.
 - **Backup**: completo uma vez por semana, incremental nos outros dias (só o
   que mudou nas coleções que crescem), em `backend/data/backups/`, cópia no
   Storage quando disponível e o completo por e-mail cifrado uma vez por

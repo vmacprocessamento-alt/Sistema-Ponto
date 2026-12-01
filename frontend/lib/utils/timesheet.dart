@@ -198,11 +198,20 @@ Duration _gapBetween(List<DateTime> a, List<DateTime> b) {
 /// 12-13 entre os turnos 07-12 e 13-22 e o proprio almoco. Procurar so entre
 /// as janelas que os turnos cobrem levava a refeicao para a outra janela,
 /// horas longe: o almoco batido como saida e entrada cancelava o jantar.
-List<DateTime> _takeNearestWindow(List<_ShiftPlan> plans, List<DateTime> meal) {
+List<DateTime> _takeNearestWindow(List<_ShiftPlan> plans, List<DateTime> meal,
+    {String? declared}) {
   final day = meal[0];
   List<DateTime>? nearest;
+  // Refeicao declarada no botao ("Abrir almoco"/"Abrir janta", 01/12/2026):
+  // so a janela dela. A janta das 16:20 era a refeicao mais proxima do
+  // almoco e deixava o jantar 20-21 ser descontado de novo.
+  final hours = switch (declared) {
+    'almoco' => const [12],
+    'janta' => const [20],
+    _ => const [12, 20],
+  };
   for (final offset in const [-1, 0, 1]) {
-    for (final hour in const [12, 20]) {
+    for (final hour in hours) {
       final window = [
         DateTime(day.year, day.month, day.day + offset, hour),
         DateTime(day.year, day.month, day.day + offset, hour + 1),
@@ -250,11 +259,14 @@ bool isAutomaticBreakEnd(Map<String, dynamic> record) =>
     (record['id']?.toString() ?? '').startsWith('autoclose_');
 
 class _PauseMark {
-  _PauseMark(this.type, this.at, this.automatic);
+  _PauseMark(this.type, this.at, this.automatic, this.meal);
 
   final String type;
   final DateTime at;
   final bool automatic;
+
+  /// "almoco" ou "janta" no inicio da pausa da equipe de campo (01/12/2026).
+  final String? meal;
 }
 
 class _Shift {
@@ -280,7 +292,10 @@ DateTime? _timeOf(Map<String, dynamic> record) =>
     DateTime.tryParse(record['timestamp']?.toString() ?? '')?.toLocal();
 
 _PauseMark _pauseMark(Map<String, dynamic> record, DateTime at) => _PauseMark(
-    record['record_type'].toString(), at, isAutomaticBreakEnd(record));
+    record['record_type'].toString(),
+    at,
+    isAutomaticBreakEnd(record),
+    record['meal']?.toString());
 
 /// Monta os turnos do dia em ordem: cada entrada abre um turno, as pausas
 /// entram no turno aberto e a saida o fecha.
@@ -368,8 +383,8 @@ List<_Shift> _pairShifts(List<Map<String, dynamic>> ordered) {
 /// No mesmo horario, com a pausa aberta o retorno fecha ela antes do novo
 /// inicio (Pausa 1 23:00-00:00 e 00:00-00:30); sem pausa aberta o inicio vem
 /// antes (pausa de 0 min, inicio e fim iguais).
-List<(DateTime, DateTime?)> _pickPauses(_Shift shift, String startType,
-    String endType, DateTime Function(DateTime) punchTime) {
+List<(DateTime, DateTime?, String?)> _pickPauses(_Shift shift,
+    String startType, String endType, DateTime Function(DateTime) punchTime) {
   final marks = [
     for (final mark in shift.pauses)
       if (mark.type == startType || mark.type == endType) mark,
@@ -410,6 +425,7 @@ List<(DateTime, DateTime?)> _pickPauses(_Shift shift, String startType,
       (
         punchTime(start.at),
         end == null ? null : punchTime(end.at),
+        start.meal,
       ),
   ];
 }
@@ -493,11 +509,12 @@ Map<String, dynamic> computeWorkDay(
       openEntry ??= shift.entry;
       continue;
     }
+    final picked = [
+      ..._pickPauses(shift, 'break_start', 'break_end', punchTime),
+      ..._pickPauses(shift, 'entry_3', 'exit_3', punchTime),
+    ];
     final pauses = [
-      for (final pause in [
-        ..._pickPauses(shift, 'break_start', 'break_end', punchTime),
-        ..._pickPauses(shift, 'entry_3', 'exit_3', punchTime),
-      ])
+      for (final pause in picked)
         // Pausa deixada aberta (bateu o inicio, esqueceu o fim) fecha com 1h.
         [pause.$1, pause.$2 ?? pause.$1.add(const Duration(hours: 1))],
     ];
@@ -514,8 +531,9 @@ Map<String, dynamic> computeWorkDay(
     // Cada pausa batida e a refeicao da janela mais proxima dela, nao a do
     // tipo do botao: o app oferece sempre a Pausa 1 primeiro, e a pausa da
     // madrugada batida como Pausa 1 ainda descontava o jantar automatico.
-    for (final pause in pauses) {
-      final window = _takeNearestWindow([plan], pause);
+    for (final (i, pause) in pauses.indexed) {
+      final window =
+          _takeNearestWindow([plan], pause, declared: picked[i].$3);
       if (lunch.contains(window[0])) lunchPauses.add(pause);
     }
     _fillLunchHour(lunchPauses, plan.fim);

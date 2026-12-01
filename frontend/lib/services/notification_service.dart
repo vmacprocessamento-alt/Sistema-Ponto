@@ -67,6 +67,16 @@ class NotificationService {
     await _configurePushNotifications();
   }
 
+  /// Refeicao da equipe de campo fechada sozinha com 1h (lunch_break.dart).
+  static Future<void> showMealClosed(
+      {required String title, required DateTime closedAt}) {
+    final time = DateFormat('HH:mm').format(closedAt);
+    return showWebNotification(
+      title,
+      'Completou 1 hora às $time. Você voltou ao serviço.',
+    );
+  }
+
   static Future<void> showBreakAutoClosed({required DateTime closedAt}) {
     final time = DateFormat('HH:mm:ss').format(closedAt);
     return showWebNotification(

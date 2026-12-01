@@ -1326,6 +1326,9 @@ class ApiService {
     // Hora do servidor no ultimo contato antes do toque (ServerClock), para
     // a fila offline. Null: a de agora.
     Map<String, dynamic>? clockAnchor,
+    // "almoco" ou "janta" no inicio da pausa da equipe de campo
+    // (utils/lunch_break.dart).
+    String? meal,
   }) async {
     final currentUser = _auth.currentUser;
     final cachedUser = await getCachedCurrentUser();
@@ -1379,6 +1382,7 @@ class ApiService {
       'longitude': longitude,
       if (punchKind != null) 'punch_kind': punchKind,
       if (refRecordId != null) 'ref_record_id': refRecordId,
+      if (meal != null) 'meal': meal,
       // Fuso do celular no momento da batida: a fila offline o guarda e o
       // reenvia igual, mesmo sincronizando de outro fuso (lib/utils/time_zone.dart).
       ...deviceTimeZoneFields(now),
@@ -1444,6 +1448,7 @@ class ApiService {
             'longitude': (punch['longitude'] as num?)?.toDouble(),
             if (kind != null) 'kind': kind,
             if (ref != null) 'ref_record_id': ref,
+            if (punch['meal'] != null) 'meal': punch['meal'],
             // Batida da fila de antes do fuso existir vai sem: o servidor
             // usa Brasilia, como antes.
             ...storedTimeZoneFields(punch),

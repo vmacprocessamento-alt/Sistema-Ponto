@@ -188,7 +188,10 @@ List<PunchIssue> findPunchIssues(
           continue;
         }
         // O gestor ja ajustou (editou) ou conferiu esse retorno: esta certo.
+        // Refeicao da equipe de campo ("Abrir almoco"/"Abrir janta",
+        // 01/12/2026) fecha sozinha com 1h de proposito: nao e pendencia.
         if (isAutomaticBreakEnd(record) &&
+            started['meal'] == null &&
             record['edited_by_admin'] != true &&
             record['reviewed_at'] == null &&
             !_realReturnFollows(ordered, i, type)) {
