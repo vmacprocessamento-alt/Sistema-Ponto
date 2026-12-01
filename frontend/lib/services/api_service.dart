@@ -16,6 +16,7 @@ import 'server_clock.dart';
 import '../utils/work_schedule_rules.dart' show isInternProfile;
 import '../utils/chat_timestamp.dart';
 import '../utils/cpf.dart';
+import '../utils/field_day.dart';
 import '../utils/daily_entries.dart';
 import '../utils/login_reason.dart';
 import '../utils/shift_records.dart';
@@ -2224,6 +2225,85 @@ class ApiService {
     }
     return Map<String, dynamic>.from(
         jsonDecode(utf8.decode(response.bodyBytes)) as Map);
+  }
+
+  // --- EQUIPE DE CAMPO DO DIA (utils/field_day.dart) ---
+
+  Future<dynamic> _fieldDayCall(String method, String path,
+      {Map<String, String>? query, Object? body}) async {
+    final uri = Uri.parse('$backendUrl$path').replace(queryParameters: query);
+    final headers = {
+      ...await _authorizedHeaders(),
+      'Content-Type': 'application/json',
+    };
+    final http.Response response;
+    switch (method) {
+      case 'GET':
+        response = await _api
+            .get(uri, headers: headers)
+            .timeout(const Duration(seconds: 20));
+      case 'PUT':
+        response = await _api
+            .put(uri, headers: headers, body: jsonEncode(body))
+            .timeout(const Duration(seconds: 20));
+      default:
+        response = await _api
+            .delete(uri, headers: headers)
+            .timeout(const Duration(seconds: 20));
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_apiError(response));
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes));
+  }
+
+  /// Tela do dia: pessoas por secao, marcacoes, sugestoes e projetos.
+  Future<Map<String, dynamic>> getFieldDaySheet(DateTime day) async =>
+      Map<String, dynamic>.from(await _fieldDayCall(
+          'GET', '/admin/field-days/sheet',
+          query: {'date': fieldDayKey(day)}) as Map);
+
+  /// Salva as marcacoes do dia ({user_id, status, project?, note?}).
+  Future<int> saveFieldDays(
+      DateTime day, List<Map<String, dynamic>> items) async {
+    final result = await _fieldDayCall('PUT', '/admin/field-days',
+        body: {'date': fieldDayKey(day), 'items': items}) as Map;
+    return (result['saved'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Apaga a marcacao de [userId] no dia.
+  Future<void> clearFieldDay(String userId, DateTime day) async {
+    await _fieldDayCall('DELETE',
+        '/admin/field-days/${Uri.encodeComponent(userId)}/${fieldDayKey(day)}');
+  }
+
+  /// Marcacoes de [userId] no periodo, por dia (yyyy-MM-dd).
+  Future<Map<String, FieldDayMark>> getFieldDays(
+      {required String userId,
+      required DateTime start,
+      required DateTime end}) async {
+    final result = await _fieldDayCall('GET', '/field-days', query: {
+      'user_id': userId,
+      'start': fieldDayKey(start),
+      'end': fieldDayKey(end),
+    }) as Map;
+    return {
+      for (final entry in (result['days'] as Map? ?? const {}).entries)
+        entry.key.toString(): FieldDayMark.fromJson(entry.value as Map),
+    };
+  }
+
+  /// Todas as marcacoes do periodo (aba Pendencias).
+  Future<List<Map<String, dynamic>>> getFieldDaysRange(
+      DateTime start, DateTime end) async {
+    final result = await _fieldDayCall('GET', '/admin/field-days', query: {
+      'start': fieldDayKey(start),
+      'end': fieldDayKey(end),
+    }) as Map;
+    return [
+      for (final day in (result['days'] as List? ?? const []))
+        Map<String, dynamic>.from(day as Map),
+    ];
   }
 
   /// Admin apaga a diaria [entryId]; a copia fica na auditoria.
