@@ -16,8 +16,16 @@ importScripts('https://www.gstatic.com/firebasejs/11.9.1/firebase-messaging-comp
 
 // Toque na notificacao: abre (ou traz para frente) o app. Registrado antes do
 // firebase.messaging() para valer tambem nas notificacoes que o FCM mostra.
+// Com "url" nos dados (lembrete da equipe de campo, 01/12/2026), abre o app
+// direto na tela dele (/?tela=equipe&data=...).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const data = event.notification.data || {};
+  const url = (data.FCM_MSG && data.FCM_MSG.data && data.FCM_MSG.data.url) || data.url;
+  if (url) {
+    event.waitUntil(self.clients.openWindow(url));
+    return;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       const app = windows.find((client) => new URL(client.url).origin === self.location.origin);

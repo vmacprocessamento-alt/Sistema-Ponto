@@ -7,6 +7,7 @@ import 'daily_mode_screen.dart';
 import 'dashboard_screen.dart';
 import 'history_screen.dart';
 import 'admin_screen.dart';
+import 'field_day_screen.dart';
 import 'profile_screen.dart';
 import '../services/api_service.dart';
 import '../services/app_version.dart';
@@ -106,6 +107,22 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
+  /// O link da notificacao da equipe de campo ("/?tela=equipe&data=...") ja
+  /// abriu a tela nesta sessao: recarregar o perfil nao abre de novo.
+  static bool _fieldDayLinkHandled = false;
+
+  void _openFieldDayFromLink() {
+    if (_fieldDayLinkHandled || !_isAdmin) return;
+    final day = fieldDayFromUrl(Uri.base);
+    if (day == null) return;
+    _fieldDayLinkHandled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => FieldDayScreen(day: day)));
+    });
+  }
+
   void _applyUser(Map<String, dynamic> user) {
     if (!mounted) return;
     _hasProfile = true;
@@ -117,6 +134,7 @@ class _MainScreenState extends State<MainScreen> {
       _cpf = user['cpf']?.toString();
       _profileReady = true;
     });
+    if (!_mustChangePassword) _openFieldDayFromLink();
   }
 
   // Abas ja abertas nesta sessao. Cada aba so e montada no primeiro toque e

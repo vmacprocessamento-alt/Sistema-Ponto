@@ -112,4 +112,13 @@ void main() {
     expect(find.text('Escreva o motivo em Outro.'), findsOneWidget);
     expect(source.saved, isEmpty);
   });
+
+  test('abre a tela pelo link da notificacao', () {
+    expect(fieldDayFromUrl(Uri.parse('https://x/?tela=equipe&data=2026-12-02')),
+        DateTime(2026, 12, 2));
+    expect(fieldDayFromUrl(Uri.parse('https://x/')), isNull);
+    final today = DateTime.now();
+    expect(fieldDayFromUrl(Uri.parse('https://x/?tela=equipe&data=xx')),
+        DateTime(today.year, today.month, today.day));
+  });
 }

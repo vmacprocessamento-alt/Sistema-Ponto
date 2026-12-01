@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/chat_screen.dart';
+import '../screens/field_day_screen.dart';
 import '../services/api_service.dart';
 import 'content_width.dart';
 import '../utils/screen_watch.dart';
@@ -151,6 +152,21 @@ class _UserNotificationBellState extends State<UserNotificationBell> {
                     subtitle: Text(notification['body']?.toString() ?? ''),
                   )),
               ...unreadUserNotifications.map((notification) => ListTile(
+                    // Lembrete das 09:00 (equipe de campo do dia): abre a
+                    // tela no dia dele (request_id e a data).
+                    onTap: notification['type'] == 'field_day'
+                        ? () {
+                            final day = DateTime.tryParse(
+                                    notification['request_id']?.toString() ??
+                                        '') ??
+                                DateTime.now();
+                            Navigator.of(context).pop();
+                            Navigator.of(this.context).push(MaterialPageRoute(
+                                builder: (_) => FieldDayScreen(
+                                    day: DateTime(
+                                        day.year, day.month, day.day))));
+                          }
+                        : null,
                     leading: CircleAvatar(
                       backgroundColor: const Color(0x1A8B0000),
                       child: Icon(

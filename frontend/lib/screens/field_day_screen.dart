@@ -18,6 +18,16 @@ class FieldDaySource {
       ApiService().clearFieldDay(userId, day);
 }
 
+/// O dia que a tela abre pelo link da notificacao ("/?tela=equipe&data=
+/// 2026-12-02", backend _send_field_day_reminder): o da data, ou hoje se
+/// faltar ou for invalida. Null sem tela=equipe.
+DateTime? fieldDayFromUrl(Uri uri) {
+  if (uri.queryParameters['tela'] != 'equipe') return null;
+  final day = DateTime.tryParse(uri.queryParameters['data'] ?? '') ??
+      DateTime.now();
+  return DateTime(day.year, day.month, day.day);
+}
+
 /// EQUIPE DE CAMPO DO DIA (01/12/2026): o gestor marca, para cada pessoa da
 /// equipe de campo, o projeto, FOLGA ou Outro. Quem nao bateu ponto vem
 /// primeiro. As sugestoes (projeto de ontem, FOLGA no fim de semana) so valem

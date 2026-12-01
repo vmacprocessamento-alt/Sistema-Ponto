@@ -12,6 +12,7 @@ import '../utils/default_password.dart';
 import '../utils/shift_records.dart';
 import '../utils/timesheet.dart';
 import 'daily_entries_admin_screen.dart';
+import 'field_day_screen.dart';
 import 'punch_pending_screen.dart';
 import 'punch_review_screen.dart';
 import 'team_records_screen.dart';
@@ -1420,6 +1421,23 @@ class _TeamStatusTabState extends State<_TeamStatusTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
         children: [
+          // Equipe de campo do dia (01/12/2026): projeto e FOLGA de cada um.
+          // A tela diz se quem abriu pode gravar (so admin).
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: OutlinedButton.icon(
+              key: const Key('abrir-equipe-campo'),
+              icon: const Icon(Icons.groups),
+              label: const Text('Equipe de campo do dia'),
+              style: OutlinedButton.styleFrom(foregroundColor: wineColor),
+              onPressed: () {
+                final now = DateTime.now();
+                Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => FieldDayScreen(
+                        day: DateTime(now.year, now.month, now.day))));
+              },
+            ),
+          ),
           Row(
             children: [
               _buildCounter('Trabalhando', workingCount, Colors.green),
