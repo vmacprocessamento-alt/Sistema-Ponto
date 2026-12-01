@@ -144,4 +144,30 @@ void main() {
     expect(temTexto('Fora do horário'), isTrue);
     expect(temTexto('só com liberação do gestor'), isTrue);
   });
+
+  testWidgets('feriado nao conta nas horas esperadas do estagiario (01/12/2026)',
+      (tester) async {
+    // Fechamento 29/10 a 28/11/2026: 22 dias de segunda a sexta, menos os
+    // feriados 02/11 e 20/11 = 20 dias x 6h = 120h esperadas.
+    MonthOverview.debugNow = () => DateTime(2026, 11, 28, 10);
+    MonthOverview.debugLoader = (start, end) async => {
+          'daily_records': [
+            for (final day in [
+              '2026-10-29', '2026-10-30', '2026-11-03', '2026-11-04',
+              '2026-11-05', '2026-11-06', '2026-11-09', '2026-11-10',
+              '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16',
+              '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-23',
+              '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27',
+            ])
+              dia(day, 6, entrada: '13:30', saida: '19:30'),
+          ],
+          'summary': {'total_hours': '120.0'},
+        };
+    await abrir(tester, {'id': 'e1', 'role': 'intern', 'name': 'Estagiario'});
+    expect(temTexto('20 dias úteis'), isTrue);
+    expect(temTexto('sem os feriados'), isTrue);
+    expect(temTexto('120h 00m de 120h 00m'), isTrue);
+    expect(temTexto('a compensar'), isFalse);
+    expect(temTexto('feriado incluído'), isFalse);
+  });
 }

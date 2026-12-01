@@ -70,6 +70,10 @@ descontados (1h cada) quando o turno cobre a janela inteira e não há pausa
 batida nem intervalo de até 2h entre turnos perto dela. **Estagiário é hora
 corrida** (01/12/2026): só a pausa batida desconta.
 
+No Dash do estagiário (`screens/month_overview.dart`), as horas esperadas são
+6h por dia de segunda a sexta, **sem os feriados nacionais** (01/12/2026): pelo
+contrato de estágio, feriado não é dia de estágio e não se compensa.
+
 ### Login perdido e senha esquecida (19/11/2026)
 Guilherme e Lilian (Android) caíram no login sem tocar em Sair e não lembravam
 a senha criada no primeiro acesso (o log mostrou 6-7 senhas erradas seguidas).

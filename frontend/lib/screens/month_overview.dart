@@ -162,10 +162,16 @@ class _MonthOverviewState extends State<MonthOverview> {
   bool _inPeriod(DateTime d) =>
       !d.isBefore(_periodStart) && !d.isAfter(_periodEnd);
 
-  /// Dia util do estagiario: segunda a sexta. O feriado CONTA: o
-  /// estagiario nao folga a carga do feriado, ele compensa essas horas nos
-  /// outros dias do periodo (regra da empresa, 27/10/2026).
-  bool _isWorkday(DateTime d) => d.weekday <= DateTime.friday;
+  /// Dia util do estagiario: segunda a sexta, menos feriado nacional.
+  ///
+  /// FERIADO NAO SE COMPENSA (01/12/2026). O contrato de estagio (6h por dia,
+  /// segunda a sexta, bolsa mensal) nao manda compensar feriado: ele nao e dia
+  /// de estagio, nao entra nas horas esperadas e nao desconta. Antes (regra de
+  /// 27/10/2026) o feriado contava como esperado e aparecia "a compensar": em
+  /// novembro o Dash pedia 132h (22 dias) em vez de 120h (20 dias), e o Yan
+  /// vinha mais cedo para "pagar as horas do feriado".
+  bool _isWorkday(DateTime d) =>
+      d.weekday <= DateTime.friday && !isHoliday(d);
 
   String _key(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
@@ -734,7 +740,7 @@ class _MonthOverviewState extends State<MonthOverview> {
           const SizedBox(height: 8),
           Text(
             'Trabalhou ${_hm(counted)} de ${_hm(expected)} esperadas '
-            '($countedDays dias úteis × ${_hm(_dailyTarget)}, feriado incluído).',
+            '($countedDays dias úteis × ${_hm(_dailyTarget)}, sem os feriados).',
             style: const TextStyle(fontSize: 12, color: _muted),
           ),
           const SizedBox(height: 14),
@@ -797,7 +803,8 @@ class _MonthOverviewState extends State<MonthOverview> {
           const SizedBox(height: 4),
           Text(
             _showBalance
-                ? 'Esperado: ${_hm(_dailyTarget)} por dia útil (segunda a sexta). '
+                ? 'Esperado: ${_hm(_dailyTarget)} por dia útil (segunda a sexta, '
+                    'menos feriado). '
                     'Toque num dia para ver os horários.'
                 : 'Toque num dia para ver os horários.',
             style: const TextStyle(fontSize: 11, color: _muted),
@@ -811,7 +818,7 @@ class _MonthOverviewState extends State<MonthOverview> {
                 _legend(_green, 'completo'),
                 _legend(_orange, 'abaixo'),
                 _legend(_red, 'falta'),
-                _legend(_purple, 'feriado (a compensar)'),
+                _legend(_purple, 'feriado'),
               ],
             ),
           ],
