@@ -11,14 +11,17 @@ import 'shift_records.dart';
 /// planilha recalcula o total do dia somando esses pares.
 const int timesheetColumnPairs = 3;
 
-/// Arredonda a batida para a meia hora: ate :15 volta para a hora cheia, ate
-/// :45 fica em :30, depois disso vai para a hora seguinte.
-DateTime roundPunchTime(DateTime dt) {
-  final minutes = dt.minute;
-  if (minutes <= 15) return DateTime(dt.year, dt.month, dt.day, dt.hour, 0);
-  if (minutes <= 45) return DateTime(dt.year, dt.month, dt.day, dt.hour, 30);
-  return DateTime(dt.year, dt.month, dt.day, dt.hour + 1, 0);
-}
+/// A batida na folha: a hora e o minuto reais, sem os segundos.
+///
+/// MINUTO REAL (01/12/2026, decisao do gestor). Antes cada batida ia para a
+/// meia hora mais proxima (ate :15 voltava para a hora cheia, ate :45 ia para
+/// :30, depois para a hora seguinte): cada batida andava ate 15 min, o dia
+/// ate 30 min, e o efeito dependia do minuto. Quem chegava 13:44 e saia 19:16
+/// (5h32) recebia 6h; quem chegava 13:16 e saia 19:44 (6h28) tambem. Contra o
+/// empregado CLT, isso passa da tolerancia de 5 min por batida (art. 58,
+/// par. 1o, e Sumula 366 do TST), e a folha e paga por hora.
+DateTime punchMinute(DateTime dt) =>
+    DateTime(dt.year, dt.month, dt.day, dt.hour, dt.minute);
 
 const List<String> _fixedHolidays = [
   '01/01',
@@ -111,7 +114,7 @@ Map<String, int> classifyWorkMinutes(
 }
 
 /// Sessoes de trabalho (pares entrada/saida) de UM turno: o turno [inicio] a
-/// [fim] (ja arredondados) menos as [pauses] (refeicoes batidas ou
+/// [fim] (no minuto, sem segundos) menos as [pauses] (refeicoes batidas ou
 /// automaticas), que ficam descontadas por serem os intervalos ENTRE as
 /// sessoes. O trecho da pausa fora do turno e ignorado.
 List<List<DateTime>> buildShiftSessions({
@@ -128,8 +131,8 @@ List<List<DateTime>> buildShiftSessions({
     final start = p[0].isBefore(inicio) ? inicio : p[0];
     final end = p[1].isAfter(fim) ? fim : p[1];
     if (end.isBefore(start)) continue;
-    // Pausa de duracao zero (12:05-12:14 arredonda para 12:00-12:00) ainda
-    // divide o turno em dois pares, como sempre saiu na folha.
+    // Pausa de duracao zero (inicio e fim no mesmo minuto) ainda divide o
+    // turno em dois pares, como sempre saiu na folha.
     if (start.isAfter(cursor)) sessions.add([cursor, start]);
     if (end.isAfter(cursor)) cursor = end;
   }
@@ -137,7 +140,7 @@ List<List<DateTime>> buildShiftSessions({
   return sessions;
 }
 
-/// Turno do dia, arredondado, com as pausas batidas e as janelas de refeicao
+/// Turno do dia, no minuto, com as pausas batidas e as janelas de refeicao
 /// automatica (almoco 12-13 e jantar 20-21 do dia da entrada) que ele cobre
 /// inteiras e que ainda nao tem refeicao.
 class _ShiftPlan {
@@ -303,7 +306,7 @@ List<_Shift> _pairShifts(List<Map<String, dynamic>> ordered) {
   return shifts;
 }
 
-/// Inicio e fim (arredondados) de cada pausa do tipo [startType] /
+/// Inicio e fim (no minuto) de cada pausa do tipo [startType] /
 /// [endType] do turno, em ordem; fim null na pausa deixada aberta. Cada
 /// inicio abre uma pausa e o retorno seguinte a fecha. Inicio repetido com a
 /// pausa aberta nao abre outra (vale o primeiro). Retorno batido depois do
@@ -359,8 +362,8 @@ List<(DateTime, DateTime?)> _pickPauses(
   return [
     for (final (start, end) in pauses)
       (
-        roundPunchTime(start.at),
-        end == null ? null : roundPunchTime(end.at),
+        punchMinute(start.at),
+        end == null ? null : punchMinute(end.at),
       ),
   ];
 }
@@ -399,9 +402,11 @@ List<List<DateTime>> _fitColumns(List<List<DateTime>> sessions) {
 /// verdade) e as horas total_hours, regular_hours, overtime_hours, extra_50 e
 /// extra_100.
 ///
-/// start_date e para o backend, que so ve "HH:mm": a entrada 23:50 arredonda
-/// para 00:00 do dia seguinte e, pela data da linha, o resumo do estagiario
-/// pagava aquelas horas no dia errado (sabado a 50% em vez de domingo a 100%).
+/// start_date e para o backend, que so ve "HH:mm": e a data em que a
+/// primeira sessao comeca de verdade, que pode nao ser a da linha. No tempo
+/// do arredondamento para a meia hora, a entrada 23:50 de sabado virava 00:00
+/// de domingo e, pela data da linha, o resumo do estagiario pagava aquelas
+/// horas no dia errado (sabado a 50% em vez de domingo a 100%).
 ///
 /// O dia e a soma dos seus turnos (cada entrada ate a saida seguinte), nao
 /// "primeira entrada ate ultima saida", que pagava o intervalo entre dois
@@ -434,7 +439,8 @@ Map<String, dynamic> computeWorkDay(
     final exit = shift.exit;
     // Saida a menos de 1 min da entrada e o "Esqueci" (entrada + 1s). Vale o
     // tempo, nao o id forgot_, que fica no doc quando o gestor corrige o
-    // horario nele. Sem arredondar: 08:15:59 e 08:16:00 viravam 08:00-08:30.
+    // horario nele. Pelo tempo cru: no minuto, 08:15:59 e 08:16:00 viravam
+    // 08:15-08:16.
     if (exit == null ||
         exit.difference(shift.entry) < const Duration(minutes: 1)) {
       openEntry ??= shift.entry;
@@ -449,7 +455,7 @@ Map<String, dynamic> computeWorkDay(
         [pause.$1, pause.$2 ?? pause.$1.add(const Duration(hours: 1))],
     ];
     final plan =
-        _ShiftPlan(roundPunchTime(shift.entry), roundPunchTime(exit), pauses);
+        _ShiftPlan(punchMinute(shift.entry), punchMinute(exit), pauses);
     if (!automaticMeals) plan.windows.clear();
     // Cada pausa batida e a refeicao da janela mais proxima dela, nao a do
     // tipo do botao: o app oferece sempre a Pausa 1 primeiro, e a pausa da
@@ -492,7 +498,7 @@ Map<String, dynamic> computeWorkDay(
   return {
     'date': dateKey,
     'check_in': columns.isEmpty && openEntry != null
-        ? _hhmm(roundPunchTime(openEntry))
+        ? _hhmm(punchMinute(openEntry))
         : column(0, 0),
     'check_out': column(0, 1),
     'break_start': column(1, 0),
