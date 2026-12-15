@@ -35,9 +35,16 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// Mesma configuracao web de lib/firebase_options.dart (publica: vai junto no
-// main.dart.js de qualquer forma).
-firebase.initializeApp({
+// Configuracao web do Firebase: vem de /firebase-config.js (producao por
+// padrao; o ambiente de testes regrava o arquivo no build). Se o arquivo
+// faltar, vale a de producao abaixo, a mesma de lib/firebase_options.dart
+// (publica: vai junto no main.dart.js de qualquer forma).
+try {
+  importScripts('/firebase-config.js');
+} catch (error) {
+  // Segue com a configuracao de producao.
+}
+firebase.initializeApp(self.FIREBASE_CONFIG || {
   apiKey: 'AIzaSyDtE1kvZ2tnXJxMFT6gugigjkn-GrKS15o',
   authDomain: 'ponto-vmac.firebaseapp.com',
   projectId: 'ponto-vmac',

@@ -18,13 +18,34 @@ class DefaultFirebaseOptions {
   /// O app e so web (desde 28/10/2026).
   static FirebaseOptions get currentPlatform => useEmulator ? emulator : web;
 
+  /// Projeto do Firebase (15/12/2026): o padrao e o de PRODUCAO (ponto-vmac).
+  /// O ambiente de testes troca pelo build, sem mexer no codigo:
+  ///   flutter build web --dart-define=FIREBASE_PROJECT_ID=ponto-vmac-teste
+  ///     --dart-define=FIREBASE_API_KEY=... --dart-define=FIREBASE_APP_ID=...
+  /// (deploy/atualizar.sh le esses valores de frontend.env, ver
+  /// docs/AMBIENTE_TESTE.md). Sem nenhum --dart-define o build sai igual ao
+  /// de antes. O push usa a mesma configuracao em web/firebase-config.js.
+  static const String _projectId = String.fromEnvironment(
+      'FIREBASE_PROJECT_ID',
+      defaultValue: 'ponto-vmac');
+  static const bool _production = _projectId == 'ponto-vmac';
+
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyDtE1kvZ2tnXJxMFT6gugigjkn-GrKS15o',
-    authDomain: 'ponto-vmac.firebaseapp.com',
-    projectId: 'ponto-vmac',
-    storageBucket: 'ponto-vmac.firebasestorage.app',
-    messagingSenderId: '702496632234',
-    appId: '1:702496632234:web:62af882302344f38734fd3',
-    measurementId: 'G-QND51815P3',
+    apiKey: String.fromEnvironment('FIREBASE_API_KEY',
+        defaultValue: 'AIzaSyDtE1kvZ2tnXJxMFT6gugigjkn-GrKS15o'),
+    authDomain: String.fromEnvironment('FIREBASE_AUTH_DOMAIN',
+        defaultValue: '$_projectId.firebaseapp.com'),
+    projectId: _projectId,
+    storageBucket: String.fromEnvironment('FIREBASE_STORAGE_BUCKET',
+        defaultValue: '$_projectId.firebasestorage.app'),
+    messagingSenderId: String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID',
+        defaultValue: '702496632234'),
+    appId: String.fromEnvironment('FIREBASE_APP_ID',
+        defaultValue: '1:702496632234:web:62af882302344f38734fd3'),
+    // O Analytics e so do projeto de producao.
+    measurementId: _production
+        ? String.fromEnvironment('FIREBASE_MEASUREMENT_ID',
+            defaultValue: 'G-QND51815P3')
+        : null,
   );
 }
