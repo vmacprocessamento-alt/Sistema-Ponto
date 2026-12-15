@@ -8,3 +8,6 @@ fastapi-mail==1.4.1
 httpx==0.28.1
 # Cifra o backup enviado por email (main._encrypt_backup, restore_backup.py).
 cryptography==50.0.2
+# Aba Frota: fotos (compressao e miniatura) e o PDF do relatorio mensal.
+Pillow==13.0.0
+fpdf2==2.9.0
