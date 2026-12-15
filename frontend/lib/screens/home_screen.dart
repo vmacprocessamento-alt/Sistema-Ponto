@@ -13,6 +13,7 @@ import '../widgets/punch_confirm_dialog.dart';
 import '../widgets/startup_loading.dart';
 import '../widgets/user_notification_bell.dart';
 
+import 'frota/veiculo_screen.dart';
 import 'user_chat_list_screen.dart';
 import '../widgets/content_width.dart';
 import '../utils/work_schedule_rules.dart' show isInternProfile;
@@ -1156,6 +1157,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         // Registrou ponto: confere se ha versao nova (no maximo 1x a cada
         // 5 min). Ela baixa por tras e entra quando a pessoa parar de mexer.
         UpdateService.instance.checkForUpdate();
+      }
+      // Frota: checklist do veiculo depois da entrada e foto do km depois da
+      // saida do dia. Vem depois do ponto gravado e nunca o impede.
+      if (mounted && meal == null && !forgottenExit) {
+        unawaited(frotaDepoisDaBatida(context, type));
       }
     } catch (e) {
       _showError('Erro ao registrar: $e');

@@ -11,6 +11,8 @@ o Google (os scripts desviam o Auth do Google para o emulador).
 | `batidas.js` | Funcionário no navegador: login, troca de senha, entrada/pausa/retorno, **servidor fora do ar** → fila → envio sozinho, abas |
 | `cadastro_admin.js` | Admin cadastra pela tela; a mensagem traz a senha do primeiro acesso (123456) e a pessoa entra com ela |
 | `web_suite.js` | Celular pequeno e computador, sessão ao recarregar, sair e entrar, exportar Excel, estagiário fora do horário → **gestor libera pela tela**, modo diária, **offline** (abre sem internet, bate e sincroniza), lançamento em lote |
+| `frota_e2e.py` | Aba Frota pela API: entrada com checklist e foto, km do fim do dia, fotos quinzenais, reenvio sem duplicar, gestão (óleo, abastecimento, CRLV, multa com condutor pelo ponto, agenda de oficina, custo por km, relatório em PDF), integração (notas e SNE) e regras do Firestore |
+| `frota.js` | Aba Frota no navegador: motorista bate a entrada, escolhe o veículo, faz o checklist com foto, manda o km na saída e vê a aba Veículo; gestão abre a aba Frota e a ficha do veículo |
 
 ## Como rodar
 Precisa de Node, Python 3.12, Flutter, Java (para o emulador), Chrome e
@@ -37,7 +39,16 @@ cd ../e2e/app && python -m http.server 5005 --bind 127.0.0.1
 cd e2e && npm install
 python api_e2e.py
 npm run batidas && npm run cadastro && npm run suite
+python frota_e2e.py && npm run frota
 ```
+
+Para a Frota, suba o backend também com `FROTA_API_SECRET=chave-de-teste` e
+`FROTA_DATA_DIR=/tmp/frota-e2e` (as fotos do teste ficam fora do repositório).
+
+`frota.js` em máquina sem Chrome instalado ou sem acesso ao `www.gstatic.com`:
+`CHROME_PATH=/caminho/do/chromium` usa outro navegador, e
+`FIREBASEJS_DIR=/pasta/node_modules/firebase` (de `npm i firebase@11.9.1`)
+serve o SDK do Firebase e o CanvasKit de arquivos locais.
 
 Um cenário da suíte sozinho: `node web_suite.js offline`. Fotos de cada etapa
 (e de qualquer falha) ficam em `e2e/resultados/`.

@@ -300,6 +300,8 @@ class GestaoTest(_Base):
         self.assertEqual(visao["veiculos"][0]["com"]["nome"], "Diego")
         self.assertEqual(visao["contagens"]["manutencao"], 2)
         self.assertEqual(visao["atencao"], 2)
+        # Os outros 8 nao tem km nem ultima troca: nao contam como "em dia".
+        self.assertEqual((visao["sem_dado"], visao["em_dia"]), (8, 0))
 
     def test_editar_veiculo_valida_renavam_e_uf(self):
         self.assertEqual(self.http.put("/frota/veiculos/PRE3B59", json={"renavam": "123"}).status_code, 400)

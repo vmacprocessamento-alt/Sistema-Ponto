@@ -8,12 +8,16 @@ import 'dashboard_screen.dart';
 import 'history_screen.dart';
 import 'admin_screen.dart';
 import 'field_day_screen.dart';
+import 'frota/frota_screen.dart';
+import 'frota/veiculo_screen.dart';
 import 'profile_screen.dart';
 import '../services/api_service.dart';
 import '../services/app_version.dart';
 import '../services/device_info.dart';
+import '../services/frota_service.dart';
 import '../services/notification_service.dart';
 import '../services/update_service.dart';
+import '../utils/frota.dart';
 import '../widgets/content_width.dart';
 import '../widgets/startup_loading.dart';
 
@@ -30,6 +34,9 @@ class _MainScreenState extends State<MainScreen> {
   bool _isAdmin = false;
   // Modo diaria (users.daily_mode): a aba Ponto vira o botao da diaria.
   bool _dailyMode = false;
+  // Usa veiculo da frota (utils/frota.dart): ganha a aba Veiculo. A gestao
+  // ve a aba Frota, que tem o atalho "Meu veiculo".
+  bool _motorista = false;
   // Perfil ja lido: so entao se sabe qual tela de ponto abrir (e se a senha
   // precisa ser criada). Montar as abas antes lia 14 dias de pontos a toa.
   bool _profileReady = false;
@@ -52,6 +59,8 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     NotificationService.registerCurrentDevice();
+    // Fotos e checklists da Frota que ficaram na fila sem internet.
+    FrotaService.instance.ligarReenvio();
     unawaited(_loadUser().whenComplete(_reportAppVersion));
   }
 
@@ -123,12 +132,34 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
+  /// O aviso da Frota ("/?tela=veiculo" ou "/?tela=frota") abre a aba certa,
+  /// uma vez por sessao.
+  static bool _frotaLinkHandled = false;
+
   void _applyUser(Map<String, dynamic> user) {
     if (!mounted) return;
     _hasProfile = true;
+    // A aba aberta continua a mesma quando o perfil muda a lista de abas.
+    final aberta = _tabIds[_selectedIndex.clamp(0, _tabIds.length - 1)];
     setState(() {
       _isAdmin = user['role'] == 'admin' || user['role'] == 'manager';
       _dailyMode = user['daily_mode'] == true;
+      _motorista = usaVeiculoDaFrota(user);
+      var destino = aberta;
+      final tela = Uri.base.queryParameters['tela'];
+      if (!_frotaLinkHandled && (tela == 'veiculo' || tela == 'frota')) {
+        _frotaLinkHandled = true;
+        destino = _tabIds.contains(tela)
+            ? tela!
+            : _tabIds.contains('frota')
+                ? 'frota'
+                : _tabIds.contains('veiculo')
+                    ? 'veiculo'
+                    : aberta;
+      }
+      final indice = _tabIds.indexOf(destino);
+      _selectedIndex = indice < 0 ? 0 : indice;
+      _openedTabs.add(_tabIds[_selectedIndex]);
       _mustChangePassword =
           !_passwordChanged && user['must_change_password'] == true;
       _cpf = user['cpf']?.toString();
@@ -147,7 +178,9 @@ class _MainScreenState extends State<MainScreen> {
         'ponto',
         'dash',
         'historico',
+        if (_isAdmin) 'frota',
         if (_isAdmin) 'gestao',
+        if (!_isAdmin && _motorista) 'veiculo',
         'perfil',
       ];
 
@@ -159,6 +192,10 @@ class _MainScreenState extends State<MainScreen> {
         return const DashboardScreen();
       case 'historico':
         return const HistoryScreen();
+      case 'frota':
+        return const FrotaScreen();
+      case 'veiculo':
+        return const VeiculoScreen();
       case 'gestao':
         return const AdminScreen();
       default:
@@ -182,7 +219,9 @@ class _MainScreenState extends State<MainScreen> {
     (Icons.timer, 'Ponto'),
     (Icons.dashboard, 'Dash'),
     (Icons.history, 'Histórico'),
+    if (_isAdmin) (Icons.directions_car, 'Frota'),
     if (_isAdmin) (Icons.admin_panel_settings, 'Gestão'),
+    if (!_isAdmin && _motorista) (Icons.directions_car, 'Veículo'),
     (Icons.person, 'Perfil'),
   ];
 
@@ -226,7 +265,9 @@ class _MainScreenState extends State<MainScreen> {
         // listas e tabelas, mais larga.
         for (final (i, screen) in _screens.indexed)
           ContentWidth(
-            maxWidth: _isAdmin && i == 3 ? ContentWidth.wide : ContentWidth.narrow,
+            maxWidth: const {'gestao', 'frota'}.contains(_tabIds[i])
+                ? ContentWidth.wide
+                : ContentWidth.narrow,
             child: screen,
           ),
       ]),

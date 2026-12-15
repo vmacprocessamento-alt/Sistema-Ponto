@@ -697,12 +697,15 @@ def _exige_motorista(user: dict) -> None:
 
 
 def _dia_do_envio(valor: Optional[str], hoje: date) -> date:
-    """Dia do registro. O envio pode chegar depois (fila offline): aceita ate
-    7 dias atras, nunca futuro."""
+    """Dia do registro, pelo aparelho. O envio pode chegar depois (fila
+    offline): aceita ate 7 dias atras. Dia futuro (relogio do celular
+    adiantado) vira hoje, em vez de travar o motorista."""
     if not valor:
         return hoje
     dia = _dia(valor, "Data")
-    if dia > hoje or dia < hoje - timedelta(days=7):
+    if dia > hoje:
+        return hoje
+    if dia < hoje - timedelta(days=7):
         raise HTTPException(status_code=400, detail="Data fora do prazo de envio (até 7 dias).")
     return dia
 
@@ -988,6 +991,12 @@ def visao_geral_endpoint(admin=Depends(gestor)):
         or item["quinzenal"]["status"] == "atrasada"
         or item["placa"] in com_multa
     )
+    # Sem km ou sem a ultima troca nao da para dizer que esta em dia.
+    sem_dado = sum(
+        1 for item in veiculos
+        if item["oleo"]["status"] == "sem_dado" and item["quinzenal"]["status"] != "atrasada"
+        and item["placa"] not in com_multa
+    )
     previsoes = []
     for item in veiculos:
         previsao = item["previsao_oleo"]
@@ -997,8 +1006,9 @@ def visao_geral_endpoint(admin=Depends(gestor)):
     return {
         "hoje": hoje.isoformat(),
         "total": len(veiculos),
-        "em_dia": len(veiculos) - atencao,
+        "em_dia": len(veiculos) - atencao - sem_dado,
         "atencao": atencao,
+        "sem_dado": sem_dado,
         "contagens": {"manutencao": manutencao, "multas": len(multas), "fotos": fotos},
         "previsao": " ".join(previsoes),
         "veiculos": veiculos,

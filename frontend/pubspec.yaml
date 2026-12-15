@@ -58,6 +58,7 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/images/frota/
     - assets/templates/Excel-Administrativos/
     - assets/templates/Excel-Campo/
 
