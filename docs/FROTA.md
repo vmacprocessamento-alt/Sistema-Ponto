@@ -11,8 +11,8 @@ documentos no disco do VPS.
 | Motorista | Aba **Veículo**: o veículo do dia, o que falta fazer, oficina agendada, CRLV e telefones da assistência. Letras e botões grandes. |
 | Gestão (admin e gestor) | Aba **Frota**: saúde da frota, ficha de cada veículo, manutenção, multas, fotos periódicas, custo por km, agenda de oficina, relatório mensal, seguro e motoristas. |
 
-**Motorista** é todo colaborador ativo, menos Yan, Cauã e Rodrigo (pelo
-primeiro nome). A tela Frota > Motoristas muda isso pessoa a pessoa
+**Motorista** é todo colaborador ativo, menos Yan, Cauã e Rodrigo Rodrigues
+(outro Rodrigo dirige). A tela Frota > Motoristas muda isso pessoa a pessoa
 (`users.frota_motorista`). A regra está em `backend/frota.py` (`e_motorista`)
 e repetida em `frontend/lib/utils/frota.dart` (`usaVeiculoDaFrota`) só para
 decidir se a aba aparece; quem manda é o backend.
@@ -52,8 +52,10 @@ veículo.
 
 - **Troca de óleo:** a cada 10.000 km (padrão), ajustável por veículo. Faixas:
   vencida, urgente (faltam até 1.000 km), em breve (até 2.500 km), em dia.
-  Sem o km atual ou o km da última troca, o veículo aparece como "Falta dado"
-  e não conta como em dia.
+  Não há registro confiável da última troca de cada veículo, então a contagem
+  **começa do zero no primeiro km lançado no app**. Quando a gestão informa a
+  troca de verdade (ficha > Km e intervalos, ou uma manutenção de óleo), ela
+  passa a valer. Sem nenhum km, o veículo aparece como "Falta dado".
 - **Previsão:** km que faltam dividido pelo ritmo de km por dia das últimas 4
   semanas.
 - **Custo por km:** combustível + manutenção + multas do mês, dividido pelos
@@ -120,13 +122,15 @@ rclone config          # cria o remoto "gdrive" (autorização única do Google)
 crontab -e             # 0 3 * * 0  bash /opt/ponto/deploy/backup-frota-fotos.sh >> /var/log/backup-frota.log 2>&1
 ```
 
-## O que ainda falta preencher
+## O que já vem preenchido e o que falta
 
-Tudo isto é campo vazio no app, preenchido pelas telas da gestão:
-seguradora, apólice e telefones (Frota > Seguro); CRLV, RENAVAM e UF de cada
-veículo (ficha > Docs); km da última troca de óleo e intervalos de pneus,
-revisão e correia (ficha > Km e intervalos); e-mails do relatório (Frota >
-Relatório mensal); oficinas (Frota > Seguro e oficinas).
+Já vem no cadastro inicial (16/12/2026): RENAVAM e UF dos 10 veículos e o
+exercício do último CRLV, tirados dos CRLV-e da pasta "Frota VMac" do Drive; e
+o e-mail do relatório mensal (`vmacprocessamento@gmail.com`).
+
+Falta, pelas telas da gestão: enviar o arquivo do CRLV de cada veículo (ficha >
+Docs); seguradora, apólice e telefones (Frota > Seguro); oficinas; e os
+intervalos de pneus, revisão e correia, se forem controlados.
 
 ## Testes
 

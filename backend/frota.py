@@ -92,22 +92,36 @@ STATUS_MULTA = {"nova", "indicada", "paga", "recurso", "cancelada"}
 # Decisao de 15/12/2026: motorista e todo colaborador ativo do Ponto, menos
 # estes (pelo primeiro nome). O cadastro de cada pessoa pode dizer o contrario
 # (users.frota_motorista true/false), pela tela Motoristas da Frota.
-NAO_MOTORISTAS_PADRAO = {"yan", "caua", "rodrigo"}
+# 16/12/2026: pode haver outro Rodrigo; quem nao dirige e o Rodrigo Rodrigues.
+# Cada item vale para o nome inteiro ou para o comeco dele.
+NAO_MOTORISTAS_PADRAO = ("yan", "caua", "rodrigo rodrigues")
 
 # Os 10 veiculos ativos de frota/lista-veiculos-frota.md (14/12/2026). As 3
 # carretinhas ficam fora da aba. Entram sozinhos na primeira abertura da aba,
 # so quando a colecao esta vazia; depois vale o que a gestao editar.
+# RENAVAM, UF e exercicio: dos CRLV-e da pasta "Frota VMac" do Drive
+# (16/12/2026). A Saveiro FHH3G21 ainda so tem a ATPV-e (GO, em transferencia).
 VEICULOS_PADRAO = [
-    {"placa": "OVN5J98", "nome": "Hilux", "modelo": "Toyota Hilux", "tipo": "hilux"},
-    {"placa": "OMU7H82", "nome": "Hilux", "modelo": "Toyota Hilux", "tipo": "hilux"},
-    {"placa": "REP7B39", "nome": "S10", "modelo": "Chevrolet S10", "tipo": "s10"},
-    {"placa": "PRE3B59", "nome": "S10", "modelo": "Chevrolet S10", "tipo": "s10"},
-    {"placa": "OVN1505", "nome": "Etios", "modelo": "Toyota Etios hatch", "tipo": "etios"},
-    {"placa": "JKM0I96", "nome": "Etios", "modelo": "Toyota Etios hatch", "tipo": "etios"},
-    {"placa": "RBT2E25", "nome": "Saveiro", "modelo": "VW Saveiro", "tipo": "saveiro"},
-    {"placa": "FHH3G21", "nome": "Saveiro", "modelo": "VW Saveiro", "tipo": "saveiro"},
-    {"placa": "CQA6B42", "nome": "Caminhão F14K", "modelo": "Ford F-14000 (caçamba)", "tipo": "caminhao"},
-    {"placa": "SGR4B54", "nome": "Fiat Scudo", "modelo": "Fiat Scudo VDRod", "tipo": "scudo"},
+    {"placa": "OVN5J98", "nome": "Hilux", "modelo": "Toyota Hilux", "tipo": "hilux",
+     "renavam": "00600515249", "uf": "DF", "crlv_exercicio": "2025"},
+    {"placa": "OMU7H82", "nome": "Hilux", "modelo": "Toyota Hilux", "tipo": "hilux",
+     "renavam": "00496262807", "uf": "DF", "crlv_exercicio": "2024"},
+    {"placa": "REP7B39", "nome": "S10", "modelo": "Chevrolet S10", "tipo": "s10",
+     "renavam": "01274108702", "uf": "DF", "crlv_exercicio": "2025"},
+    {"placa": "PRE3B59", "nome": "S10", "modelo": "Chevrolet S10", "tipo": "s10",
+     "renavam": "01194736170", "uf": "DF", "crlv_exercicio": "2025"},
+    {"placa": "OVN1505", "nome": "Etios", "modelo": "Toyota Etios hatch", "tipo": "etios",
+     "renavam": "00595565220", "uf": "DF", "crlv_exercicio": "2025"},
+    {"placa": "JKM0I96", "nome": "Etios", "modelo": "Toyota Etios hatch", "tipo": "etios",
+     "renavam": "00565023764", "uf": "DF", "crlv_exercicio": "2026"},
+    {"placa": "RBT2E25", "nome": "Saveiro", "modelo": "VW Saveiro", "tipo": "saveiro",
+     "renavam": "01240648399", "uf": "DF", "crlv_exercicio": "2025"},
+    {"placa": "FHH3G21", "nome": "Saveiro", "modelo": "VW Saveiro", "tipo": "saveiro",
+     "renavam": "01410513286", "uf": "GO"},
+    {"placa": "CQA6B42", "nome": "Caminhão F14K", "modelo": "Ford F-14000 (caçamba)", "tipo": "caminhao",
+     "renavam": "00759370613", "uf": "DF", "crlv_exercicio": "2026"},
+    {"placa": "SGR4B54", "nome": "Fiat Scudo", "modelo": "Fiat Scudo VDRod", "tipo": "scudo",
+     "renavam": "01339505263", "uf": "DF", "crlv_exercicio": "2025"},
 ]
 TIPOS_VEICULO = {"hilux", "s10", "etios", "saveiro", "caminhao", "scudo", "outro"}
 
@@ -122,7 +136,8 @@ CONFIG_PADRAO = {
         "corretor_nome": "",
         "corretor_telefone": "",
     },
-    "relatorio_emails": [],
+    # Definido pelo Rodrigo em 16/12/2026; muda em Frota > Relatorio mensal.
+    "relatorio_emails": ["vmacprocessamento@gmail.com"],
     "oficinas": [],
 }
 
@@ -175,8 +190,8 @@ def e_motorista(user: dict) -> bool:
     marca = user.get("frota_motorista")
     if isinstance(marca, bool):
         return marca
-    primeiro = (_sem_acento(user.get("name")).split() or [""])[0]
-    return primeiro not in NAO_MOTORISTAS_PADRAO
+    nome = " ".join(_sem_acento(user.get("name")).split())
+    return not any(nome == item or nome.startswith(item + " ") for item in NAO_MOTORISTAS_PADRAO)
 
 
 def _primeiro_nome(nome) -> str:
@@ -312,10 +327,10 @@ def _veiculo_novo(base: dict) -> dict:
         "km_atualizado_em": None,
         "km_leituras": [],
         "km_mes": {},
-        # A preencher pelo Rodrigo (CRLV de cada veiculo).
-        "renavam": "",
-        "uf": "",
-        "crlv": None,
+        "renavam": base.get("renavam") or "",
+        "uf": base.get("uf") or "",
+        # O arquivo do CRLV e enviado pela gestao, na ficha do veiculo.
+        "crlv": {"exercicio": base["crlv_exercicio"]} if base.get("crlv_exercicio") else None,
         "intervalos": {
             "oleo_km": OLEO_INTERVALO_PADRAO_KM,
             "pneus_km": None,
@@ -367,7 +382,9 @@ def _config(db) -> dict:
     salvo = (snapshot.to_dict() or {}) if snapshot.exists else {}
     return {
         "seguro": {**CONFIG_PADRAO["seguro"], **(salvo.get("seguro") or {})},
-        "relatorio_emails": list(salvo.get("relatorio_emails") or []),
+        # Lista salva pela gestao vale mesmo vazia; sem nada salvo, o padrao.
+        "relatorio_emails": list(salvo["relatorio_emails"] if isinstance(salvo.get("relatorio_emails"), list)
+                                 else CONFIG_PADRAO["relatorio_emails"]),
         "oficinas": list(salvo.get("oficinas") or []),
     }
 
@@ -377,10 +394,15 @@ def situacao_oleo(veiculo: dict) -> dict:
     vencida, sem_dado)."""
     intervalo = (veiculo.get("intervalos") or {}).get("oleo_km") or OLEO_INTERVALO_PADRAO_KM
     ultima = (veiculo.get("ultima") or {}).get("oleo_km")
+    # Sem registro da ultima troca (16/12/2026: nao ha nota confiavel por
+    # veiculo), a contagem comeca do zero no primeiro km registrado no app.
+    do_zero = not ultima and bool(veiculo.get("oleo_base_km"))
+    if do_zero:
+        ultima = veiculo["oleo_base_km"]
     km = veiculo.get("km_atual")
     if not ultima or not km:
         return {"status": "sem_dado", "faltam_km": None, "intervalo_km": intervalo,
-                "ultima_km": ultima, "proxima_km": None}
+                "ultima_km": ultima, "proxima_km": None, "do_zero": False}
     faltam = int(ultima + intervalo - km)
     if faltam <= 0:
         status = "vencida"
@@ -391,7 +413,8 @@ def situacao_oleo(veiculo: dict) -> dict:
     else:
         status = "em_dia"
     return {"status": status, "faltam_km": faltam, "intervalo_km": intervalo,
-            "ultima_km": ultima, "proxima_km": int(ultima + intervalo)}
+            "ultima_km": None if do_zero else ultima, "proxima_km": int(ultima + intervalo),
+            "do_zero": do_zero, "base_km": ultima}
 
 
 def ritmo_km_dia(veiculo: dict, hoje: date, janela_dias: int = 28) -> Optional[float]:
@@ -479,6 +502,8 @@ def _registrar_km(veiculo: dict, km: int, dia: date, fonte: str) -> dict:
     if not regrediu:
         campos["km_atual"] = km
         campos["km_atualizado_em"] = dia.isoformat()
+        if not veiculo.get("oleo_base_km"):
+            campos["oleo_base_km"] = km
         meses = dict(veiculo.get("km_mes") or {})
         mes = dia.strftime("%Y-%m")
         faixa = dict(meses.get(mes) or {})

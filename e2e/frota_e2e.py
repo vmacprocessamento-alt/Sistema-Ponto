@@ -130,9 +130,10 @@ check("visao geral", geral.status_code == 200 and len(geral.json()["veiculos"]) 
 s10 = next(v for v in geral.json()["veiculos"] if v["placa"] == PLACA)
 check("mostra com quem esta o veiculo hoje", (s10["com"] or {}).get("nome") == "Paulo")
 r = c.put(f"{API}/frota/veiculos/{PLACA}", headers=admin,
-          json={"ultima_oleo_km": 139000, "renavam": "12345678901", "uf": "GO"})
-check("gestao informa a ultima troca de oleo e o RENAVAM", r.status_code == 200, r.text[:100])
+          json={"ultima_oleo_km": 139000})
+check("gestao informa a ultima troca de oleo", r.status_code == 200, r.text[:100])
 ficha = c.get(f"{API}/frota/veiculos/{PLACA}", headers=admin).json()
+check("RENAVAM e UF ja vem do cadastro inicial", (ficha["renavam"], ficha["uf"]) == ("01194736170", "DF"))
 check("oleo: 10 mil km de padrao, faltam 590 km -> urgente",
       ficha["oleo"]["intervalo_km"] == 10000 and ficha["oleo"]["faltam_km"] == 590
       and ficha["oleo"]["status"] == "urgente", str(ficha["oleo"]))
@@ -210,8 +211,8 @@ check("custo por km = (combustivel + manutencao + multas) / km do mes",
 MES = hoje.strftime("%Y-%m")
 r = c.post(f"{API}/frota/relatorios/{MES}/gerar", headers=admin, params={"enviar": "true"})
 rel = r.json().get("relatorio", {})
-check("relatorio do mes gerado; sem e-mail cadastrado, fica no app",
-      r.status_code == 200 and rel.get("envio") == "sem destinatários cadastrados", r.text[:140])
+check("relatorio do mes gerado; sem o e-mail do servidor configurado, fica no app",
+      r.status_code == 200 and rel.get("envio") == "e-mail do servidor não configurado", rel.get("envio"))
 r = c.get(f"{API}/frota/relatorios/{MES}/pdf", headers=admin)
 check("PDF do relatorio", r.status_code == 200 and r.content.startswith(b"%PDF") and len(r.content) > 1500,
       f"({len(r.content)} bytes)")

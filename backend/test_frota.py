@@ -37,8 +37,25 @@ def _jpeg(largura=2400, altura=1800) -> bytes:
 class RegrasTest(unittest.TestCase):
     def test_motorista_e_todo_ativo_menos_os_tres(self):
         self.assertTrue(frota.e_motorista(DIEGO))
-        for nome in ("Yan Alves", "Cauã Pereira", "CAUA", "Rodrigo Alcantara"):
+        for nome in ("Yan Alves", "Cauã Pereira", "CAUA", "Rodrigo Rodrigues", "rodrigo  rodrigues Alcantara"):
             self.assertFalse(frota.e_motorista({"name": nome}), nome)
+        # 16/12/2026: outro Rodrigo dirige; so o Rodrigo Rodrigues fica de fora.
+        for nome in ("Rodrigo Alves", "Yanez Souza", "Rodrigo"):
+            self.assertTrue(frota.e_motorista({"name": nome}), nome)
+
+    def test_sem_ultima_troca_o_oleo_conta_do_primeiro_km_registrado(self):
+        veiculo = {"km_atual": None}
+        self.assertEqual(frota.situacao_oleo(veiculo)["status"], "sem_dado")
+        veiculo.update(frota._registrar_km(veiculo, 148230, date(2026, 12, 15), "painel"))
+        veiculo.update(frota._registrar_km(veiculo, 149000, date(2026, 12, 20), "painel"))
+        situacao = frota.situacao_oleo(veiculo)
+        self.assertEqual((situacao["status"], situacao["faltam_km"], situacao["do_zero"], situacao["base_km"]),
+                         ("em_dia", 9230, True, 148230))
+        self.assertIsNone(situacao["ultima_km"])
+        # Informada a troca de verdade, ela passa a valer.
+        veiculo["ultima"] = {"oleo_km": 140000}
+        situacao = frota.situacao_oleo(veiculo)
+        self.assertEqual((situacao["status"], situacao["faltam_km"], situacao["do_zero"]), ("urgente", 1000, False))
         self.assertFalse(frota.e_motorista({**DIEGO, "disabled": True}))
 
     def test_cadastro_manda_mais_que_a_regra_geral(self):
@@ -160,7 +177,10 @@ class MotoristaTest(_Base):
         self.assertEqual(resposta["pendencias"], {"entrada": True, "saida": False, "quinzenal": False})
         # Campos que o Rodrigo ainda vai fornecer: vazios, nunca inventados.
         self.assertEqual(set(resposta["seguro"].values()), {""})
-        self.assertEqual(self.veiculo()["renavam"], "")
+        # RENAVAM e UF vieram dos CRLV-e do Drive (16/12/2026); o arquivo, nao.
+        veiculo = self.veiculo()
+        self.assertEqual((veiculo["renavam"], veiculo["uf"]), ("01194736170", "DF"))
+        self.assertEqual(veiculo["crlv"], {"exercicio": "2025"})
         self.assertEqual(self.veiculo()["intervalos"]["oleo_km"], 10000)
 
     def test_quem_nao_e_motorista_nao_ve_nem_envia(self):
@@ -500,6 +520,9 @@ class JobsTest(_Base):
     def test_relatorio_do_mes_anterior_sai_uma_vez(self):
         self.assertIsNone(frota.gerar_relatorio_pendente(self.db, HOJE))  # sem frota cadastrada: nada
         self.http.get("/frota/minha")
+        # Sem nada salvo vale o e-mail padrao; a gestao pode esvaziar a lista.
+        self.assertEqual(frota._config(self.db)["relatorio_emails"], ["vmacprocessamento@gmail.com"])
+        self.db.collection("frota_config").document("geral").set({"relatorio_emails": []})
         relatorio = frota.gerar_relatorio_pendente(self.db, HOJE)
         self.assertEqual(relatorio["mes"], "2026-11")
         self.assertEqual(relatorio["envio"], "sem destinatários cadastrados")

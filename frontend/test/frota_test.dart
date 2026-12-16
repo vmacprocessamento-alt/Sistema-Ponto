@@ -99,12 +99,15 @@ void main() {
   });
 
   group('quem usa veiculo', () {
-    test('todos os ativos, menos Yan, Caua e Rodrigo', () {
+    test('todos os ativos, menos Yan, Caua e Rodrigo Rodrigues', () {
       expect(usaVeiculoDaFrota({'name': 'Paulo Silva'}), isTrue);
       expect(usaVeiculoDaFrota({'name': 'Yan Souza'}), isFalse);
       expect(usaVeiculoDaFrota({'name': 'Cauã Lima'}), isFalse);
-      expect(usaVeiculoDaFrota({'name': ' RODRIGO  Alves'}), isFalse);
-      expect(usaVeiculoDaFrota({'name': 'Rodrigues Paz'}), isTrue);
+      expect(usaVeiculoDaFrota({'name': ' RODRIGO  Rodrigues'}), isFalse);
+      expect(usaVeiculoDaFrota({'name': 'Rodrigo Rodrigues Alcântara'}), isFalse);
+      // Outro Rodrigo dirige.
+      expect(usaVeiculoDaFrota({'name': 'Rodrigo Alves'}), isTrue);
+      expect(usaVeiculoDaFrota({'name': 'Yanez Paz'}), isTrue);
     });
 
     test('o cadastro manda', () {

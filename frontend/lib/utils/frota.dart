@@ -262,9 +262,10 @@ String? faltaNoChecklist({
   return null;
 }
 
-/// Quem nao usa veiculo da frota pela regra geral (primeiro nome, sem acento).
-/// Igual a NAO_MOTORISTAS_PADRAO do backend (frota.py).
-const naoMotoristasPadrao = {'yan', 'caua', 'rodrigo'};
+/// Quem nao usa veiculo da frota pela regra geral (nome sem acento: o nome
+/// inteiro ou o comeco dele). Igual a NAO_MOTORISTAS_PADRAO do backend.
+/// Pode haver outro Rodrigo: quem nao dirige e o Rodrigo Rodrigues.
+const naoMotoristasPadrao = ['yan', 'caua', 'rodrigo rodrigues'];
 
 String _semAcento(String texto) {
   const de = 'áàâãäéèêëíìîïóòôõöúùûüç';
@@ -285,5 +286,7 @@ bool usaVeiculoDaFrota(Map<String, dynamic>? user) {
   if (marca is bool) return marca;
   final nome = _semAcento((user['name'] ?? '').toString());
   if (nome.isEmpty) return false;
-  return !naoMotoristasPadrao.contains(nome.split(RegExp(r'\s+')).first);
+  final limpo = nome.split(RegExp(r'\s+')).join(' ');
+  return !naoMotoristasPadrao
+      .any((item) => limpo == item || limpo.startsWith('$item '));
 }

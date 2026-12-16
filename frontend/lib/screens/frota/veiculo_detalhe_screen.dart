@@ -99,7 +99,7 @@ class _VeiculoDetalheScreenState extends TelaFrotaState<VeiculoDetalheScreen> {
       ],
       _servico(
         'Troca de óleo',
-        '${oleo['ultima_km'] == null ? 'Última troca: a informar.' : 'Última aos ${milhar(oleo['ultima_km'] as num)} km.'} '
+        '${oleo['ultima_km'] != null ? 'Última aos ${milhar(oleo['ultima_km'] as num)} km.' : oleo['do_zero'] == true ? 'Sem registro da última troca: contando desde ${milhar(oleo['base_km'] as num)} km, o primeiro km lançado no app.' : 'Última troca: a informar.'} '
             'Próxima com ${milhar((oleo['intervalo_km'] as num?) ?? 10000)} km rodados. '
             '${textoOleo(oleo).replaceFirst('Óleo: ', '').replaceFirst('faltam', 'Faltam').replaceFirst('passou', 'Passou').replaceFirst('informe', 'Informe')}.',
         etiqueta: etiquetaOleo(oleo['status']?.toString()),

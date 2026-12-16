@@ -42,8 +42,9 @@ npm run batidas && npm run cadastro && npm run suite
 python frota_e2e.py && npm run frota
 ```
 
-Para a Frota, suba o backend também com `FROTA_API_SECRET=chave-de-teste` e
-`FROTA_DATA_DIR=/tmp/frota-e2e` (as fotos do teste ficam fora do repositório).
+Para a Frota, suba o backend também com `FROTA_API_SECRET=chave-de-teste`,
+`FROTA_DATA_DIR=/tmp/frota-e2e` (as fotos do teste ficam fora do repositório)
+e `MAIL_PASSWORD=` vazio, para o relatório de teste não sair por e-mail.
 
 `frota.js` em máquina sem Chrome instalado ou sem acesso ao `www.gstatic.com`:
 `CHROME_PATH=/caminho/do/chromium` usa outro navegador, e
