@@ -94,7 +94,9 @@ if [ "$DIR" != "$PRODUCAO" ]; then
     echo "Falta $FRONTEND_ENV (configuracao do Firebase de testes). Veja docs/AMBIENTE_TESTE.md."
     exit 1
   fi
-  valor() { grep -E "^$1=" "$FRONTEND_ENV" | tail -1 | cut -d= -f2- | tr -d '\r' | sed -e "s/^[\"']//" -e "s/[\"']\$//"; }
+  # "|| true": linha opcional ausente (FIREBASE_AUTH_DOMAIN) fazia o grep
+  # falhar e, com set -e e pipefail, o script saia calado aqui (16/12/2026).
+  valor() { { grep -E "^$1=" "$FRONTEND_ENV" || true; } | tail -1 | cut -d= -f2- | tr -d '\r' | sed -e "s/^[\"']//" -e "s/[\"']\$//"; }
   FB_PROJECT="$(valor FIREBASE_PROJECT_ID)"
   FB_KEY="$(valor FIREBASE_API_KEY)"
   FB_APP="$(valor FIREBASE_APP_ID)"
