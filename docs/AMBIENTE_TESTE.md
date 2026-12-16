@@ -19,6 +19,25 @@ Travas do `atualizar.sh` fora de `/opt/ponto`: exige `<pasta>/frontend.env`,
 recusa o projeto `ponto-vmac` e não começa se outro build do Flutter estiver
 rodando (o VPS não aguenta dois ao mesmo tempo).
 
+## Jeito curto: o instalador
+
+No terminal do VPS (hPanel da Hostinger > VPS > Terminal do navegador), depois
+de criar o projeto Firebase de testes (Authentication com e-mail e senha,
+Firestore e um app Web):
+
+```bash
+git clone -b <branch> https://github.com/vmacprocessamento-alt/Sistema-Ponto.git /opt/ponto-teste
+bash /opt/ponto-teste/deploy/instalar-teste.sh
+```
+
+O `deploy/instalar-teste.sh` pergunta os valores do app Web, recebe a chave da
+conta de serviço colada no terminal, gera as chaves internas, grava os três
+arquivos de configuração, chama o `atualizar.sh`, publica as regras e o índice
+do Firestore e cria o primeiro administrador (`deploy/teste_firebase.py`,
+dentro do container de testes). Recusa a pasta `/opt/ponto` e o projeto
+`ponto-vmac`, e pode ser rodado de novo sem perder o que já foi preenchido.
+Os passos abaixo são o mesmo caminho, feito à mão.
+
 ## Como montar (no VPS)
 
 1. **Firebase:** criar o projeto `ponto-vmac-teste` (plano Spark), ligar
