@@ -10,9 +10,12 @@ import 'frota_gestao_screens.dart';
 /// Ficha de um veiculo para a gestao: Manutencao, Abastecimento, Documentos,
 /// Multas e Fotos.
 class VeiculoDetalheScreen extends StatefulWidget {
-  const VeiculoDetalheScreen({super.key, required this.placa});
+  const VeiculoDetalheScreen({super.key, required this.placa, this.aba = 0});
 
   final String placa;
+
+  /// Aba que abre primeiro (2 = Docs, usada pelos alertas da Frota).
+  final int aba;
 
   @override
   State<VeiculoDetalheScreen> createState() => _VeiculoDetalheScreenState();
@@ -384,7 +387,26 @@ class _VeiculoDetalheScreenState extends TelaFrotaState<VeiculoDetalheScreen> {
     final tem = crlv['tem'] == true;
     String ou(dynamic valor) =>
         (valor ?? '').toString().isEmpty ? 'a informar' : valor.toString();
+    final alertas = [for (final a in (v['alertas'] as List? ?? const [])) '$a'];
+    final pendencia = (v['pendencia'] ?? '').toString();
     return [
+      if (alertas.isNotEmpty) ...[
+        AvisoFrota(
+          titulo: 'Para resolver',
+          texto: alertas.map((a) => '• $a').join('\n'),
+          icone: Icons.assignment_late_outlined,
+          acao: pendencia.isEmpty
+              ? null
+              : TextButton(
+                  onPressed: () => gravar(
+                      () => service
+                          .salvarVeiculo(widget.placa, {'pendencia': ''}),
+                      sucesso: 'Pendência marcada como resolvida.'),
+                  child: const Text('Marcar a pendência como resolvida'),
+                ),
+        ),
+        const SizedBox(height: 10),
+      ],
       Card(
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -482,6 +504,10 @@ class _VeiculoDetalheScreenState extends TelaFrotaState<VeiculoDetalheScreen> {
         CampoFormulario('crlv_licenciado_ate', 'Licenciado até',
             inicial: (crlv['licenciado_ate'] ?? '').toString(),
             dica: '10/2027'),
+        CampoFormulario('pendencia', 'Pendência para resolver (opcional)',
+            inicial: (v['pendencia'] ?? '').toString(),
+            linhas: 3,
+            ajuda: 'Aparece como alerta na aba Frota até ser apagada.'),
       ],
     );
     if (valores == null) return;
@@ -579,6 +605,7 @@ class _VeiculoDetalheScreenState extends TelaFrotaState<VeiculoDetalheScreen> {
     final v = dados;
     return DefaultTabController(
       length: 5,
+      initialIndex: widget.aba,
       child: Scaffold(
         appBar: AppBar(
           title: Text(v == null

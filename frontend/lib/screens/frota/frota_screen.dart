@@ -60,6 +60,42 @@ class _FrotaScreenState extends TelaFrotaState<FrotaScreen> {
     );
   }
 
+  /// "Para resolver depois": seguro a definir e documentos pendentes.
+  Widget _pendencias(List<Map<String, dynamic>> alertas) {
+    return Card(
+      margin: const EdgeInsets.only(top: 12),
+      color: frotaLaranjaFundo,
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        shape: const Border(),
+        leading: const Icon(Icons.assignment_late_outlined, color: frotaLaranja),
+        title: Text(
+            alertas.length == 1
+                ? '1 pendência para resolver'
+                : '${alertas.length} pendências para resolver',
+            style: const TextStyle(
+                fontWeight: FontWeight.w700, color: frotaLaranja)),
+        subtitle: const Text('Seguro e documentos dos veículos'),
+        children: [
+          for (final alerta in alertas)
+            ListTile(
+              dense: true,
+              title: Text(alerta['titulo']?.toString() ?? '',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: Text(alerta['texto']?.toString() ?? ''),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => alerta['placa'] == null
+                  ? abrir(const SeguroScreen())
+                  : abrir(
+                      VeiculoDetalheScreen(
+                          placa: alerta['placa'].toString(), aba: 2),
+                      larga: true),
+            ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _itens(Map<String, dynamic> dados) {
     final contagens = mapaDe(dados['contagens']);
     final total = (dados['total'] as num?)?.toInt() ?? 0;
@@ -139,6 +175,7 @@ class _FrotaScreenState extends TelaFrotaState<FrotaScreen> {
               foregroundColor: frotaVinho),
         ),
       ],
+      if (listaDe(dados['alertas']).isNotEmpty) _pendencias(listaDe(dados['alertas'])),
       const TituloSecao('Veículos · por urgência'),
       for (final veiculo in listaDe(dados['veiculos']))
         LinhaVeiculo(

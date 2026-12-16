@@ -109,7 +109,9 @@ VEICULOS_PADRAO = [
     {"placa": "REP7B39", "nome": "S10", "modelo": "Chevrolet S10", "tipo": "s10",
      "renavam": "01274108702", "uf": "DF", "crlv_exercicio": "2025"},
     {"placa": "PRE3B59", "nome": "S10", "modelo": "Chevrolet S10", "tipo": "s10",
-     "renavam": "01194736170", "uf": "DF", "crlv_exercicio": "2025"},
+     "renavam": "01194736170", "uf": "DF", "crlv_exercicio": "2025",
+     "pendencia": "O documento achado no Drive está em nome de outra pessoa (Janderson Rodrigues da Silva). "
+                  "Conferir a transferência para a empresa."},
     {"placa": "OVN1505", "nome": "Etios", "modelo": "Toyota Etios hatch", "tipo": "etios",
      "renavam": "00595565220", "uf": "DF", "crlv_exercicio": "2025"},
     {"placa": "JKM0I96", "nome": "Etios", "modelo": "Toyota Etios hatch", "tipo": "etios",
@@ -117,7 +119,9 @@ VEICULOS_PADRAO = [
     {"placa": "RBT2E25", "nome": "Saveiro", "modelo": "VW Saveiro", "tipo": "saveiro",
      "renavam": "01240648399", "uf": "DF", "crlv_exercicio": "2025"},
     {"placa": "FHH3G21", "nome": "Saveiro", "modelo": "VW Saveiro", "tipo": "saveiro",
-     "renavam": "01410513286", "uf": "GO"},
+     "renavam": "01410513286", "uf": "GO",
+     "pendencia": "Em transferência para a VMac: só existe a ATPV-e de 15/10/2026 (GO). "
+                  "Falta o CRLV no nome da empresa."},
     {"placa": "CQA6B42", "nome": "Caminhão F14K", "modelo": "Ford F-14000 (caçamba)", "tipo": "caminhao",
      "renavam": "00759370613", "uf": "DF", "crlv_exercicio": "2026"},
     {"placa": "SGR4B54", "nome": "Fiat Scudo", "modelo": "Fiat Scudo VDRod", "tipo": "scudo",
@@ -327,6 +331,9 @@ def _veiculo_novo(base: dict) -> dict:
         "km_atualizado_em": None,
         "km_leituras": [],
         "km_mes": {},
+        # Pendencia de documento anotada para resolver depois (vira alerta na
+        # aba Frota ate a gestao marcar como resolvida).
+        "pendencia": base.get("pendencia") or "",
         "renavam": base.get("renavam") or "",
         "uf": base.get("uf") or "",
         # O arquivo do CRLV e enviado pela gestao, na ficha do veiculo.
@@ -464,6 +471,40 @@ def _com_hoje(veiculo: dict, hoje: date) -> Optional[dict]:
     if isinstance(atual, dict) and atual.get("dia") == hoje.isoformat():
         return {"user_id": atual.get("user_id"), "nome": atual.get("nome"), "desde": atual.get("desde")}
     return None
+
+
+def alertas_do_veiculo(veiculo: dict, hoje: date) -> List[str]:
+    """Pendencias de documento do veiculo, para a gestao resolver depois."""
+    alertas = []
+    if veiculo.get("pendencia"):
+        alertas.append(str(veiculo["pendencia"]))
+    crlv = veiculo.get("crlv") if isinstance(veiculo.get("crlv"), dict) else {}
+    exercicio = str(crlv.get("exercicio") or "")
+    if not exercicio.isdigit():
+        alertas.append("Sem CRLV registrado.")
+    elif int(exercicio) < hoje.year:
+        alertas.append(f"O último CRLV é do exercício {exercicio}: conferir o licenciamento de {hoje.year}.")
+    if not crlv.get("arquivo"):
+        alertas.append("Falta enviar o arquivo do CRLV para o motorista ter no celular.")
+    return alertas
+
+
+def alertas_da_frota(db, veiculos: List[dict], hoje: date) -> List[dict]:
+    """Lista "para resolver depois" da aba Frota (16/12/2026): seguro ainda
+    nao definido e documentos pendentes de cada veiculo."""
+    alertas = []
+    if not _config(db)["seguro"].get("seguradora"):
+        alertas.append({
+            "tipo": "seguro", "placa": None, "titulo": "Seguro a definir",
+            "texto": "Falta confirmar qual seguro está valendo e cadastrar os telefones de assistência e sinistro. "
+                     "No Drive há documentos da Allianz (2026 a 2027) e da SURA.",
+        })
+    for veiculo in veiculos:
+        itens = alertas_do_veiculo(veiculo, hoje)
+        if itens:
+            alertas.append({"tipo": "documento", "placa": veiculo["placa"], "titulo": _rotulo(veiculo),
+                            "texto": " ".join(itens)})
+    return alertas
 
 
 _ORDEM_URGENCIA = {"vencida": 0, "urgente": 1, "em_breve": 2, "sem_dado": 3, "em_dia": 4}
@@ -1000,7 +1041,8 @@ def visao_geral_endpoint(admin=Depends(gestor)):
     semana."""
     db = _core().get_firestore_admin()
     hoje = _hoje()
-    veiculos = [_resumo_veiculo(item, hoje) for item in _veiculos(db)]
+    cadastro = _veiculos(db)
+    veiculos = [_resumo_veiculo(item, hoje) for item in cadastro]
     veiculos.sort(key=lambda item: (
         _ORDEM_URGENCIA.get(item["oleo"]["status"], 9),
         item["oleo"]["faltam_km"] if item["oleo"]["faltam_km"] is not None else 10**9,
@@ -1037,6 +1079,7 @@ def visao_geral_endpoint(admin=Depends(gestor)):
         "contagens": {"manutencao": manutencao, "multas": len(multas), "fotos": fotos},
         "previsao": " ".join(previsoes),
         "veiculos": veiculos,
+        "alertas": alertas_da_frota(db, cadastro, hoje),
         "motorista": e_motorista(admin),
     }
 
@@ -1115,6 +1158,8 @@ def detalhe_veiculo_endpoint(placa: str, admin=Depends(gestor)):
         **resumo,
         "renavam": veiculo.get("renavam") or "",
         "uf": veiculo.get("uf") or "",
+        "pendencia": veiculo.get("pendencia") or "",
+        "alertas": alertas_do_veiculo(veiculo, hoje),
         "intervalos": veiculo.get("intervalos") or {},
         "ultima": veiculo.get("ultima") or {},
         "previsao_texto": texto_previsao,
@@ -1150,6 +1195,7 @@ class VeiculoRequest(BaseModel):
     ultima_correia_km: Optional[int] = None
     crlv_exercicio: Optional[str] = None
     crlv_licenciado_ate: Optional[str] = None
+    pendencia: Optional[str] = None
 
 
 def _campos_veiculo(payload: VeiculoRequest, veiculo: dict) -> dict:
@@ -1164,6 +1210,8 @@ def _campos_veiculo(payload: VeiculoRequest, veiculo: dict) -> dict:
         campos["tipo"] = payload.tipo
     if payload.ativo is not None:
         campos["ativo"] = payload.ativo
+    if payload.pendencia is not None:
+        campos["pendencia"] = _texto(payload.pendencia, 300)
     if payload.renavam is not None:
         renavam = re.sub(r"\D", "", payload.renavam)
         if renavam and not 9 <= len(renavam) <= 11:

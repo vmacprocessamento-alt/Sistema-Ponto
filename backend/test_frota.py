@@ -323,6 +323,24 @@ class GestaoTest(_Base):
         # Os outros 8 nao tem km nem ultima troca: nao contam como "em dia".
         self.assertEqual((visao["sem_dado"], visao["em_dia"]), (8, 0))
 
+    def test_alertas_para_resolver_depois(self):
+        alertas = self.http.get("/frota/visao-geral").json()["alertas"]
+        self.assertEqual(alertas[0]["tipo"], "seguro")
+        por_placa = {item["placa"]: item["texto"] for item in alertas[1:]}
+        self.assertEqual(len(por_placa), 10)   # nenhum CRLV foi enviado ainda
+        self.assertIn("em nome de outra pessoa", por_placa["PRE3B59"])
+        self.assertIn("exercício 2025", por_placa["PRE3B59"])
+        self.assertIn("Em transferência", por_placa["FHH3G21"])
+        self.assertIn("Sem CRLV registrado", por_placa["FHH3G21"])
+        self.assertNotIn("exercício", por_placa["JKM0I96"])   # CRLV de 2026: em dia
+        # Resolvido: a gestao limpa a pendencia e cadastra o seguro.
+        self.http.put("/frota/veiculos/PRE3B59", json={"pendencia": "", "crlv_exercicio": "2026"})
+        self.http.put("/frota/config", json={"seguro": {"seguradora": "Allianz"}})
+        alertas = self.http.get("/frota/visao-geral").json()["alertas"]
+        self.assertNotIn("seguro", [item["tipo"] for item in alertas])
+        texto = next(item["texto"] for item in alertas if item["placa"] == "PRE3B59")
+        self.assertEqual(texto, "Falta enviar o arquivo do CRLV para o motorista ter no celular.")
+
     def test_editar_veiculo_valida_renavam_e_uf(self):
         self.assertEqual(self.http.put("/frota/veiculos/PRE3B59", json={"renavam": "123"}).status_code, 400)
         self.assertEqual(self.http.put("/frota/veiculos/PRE3B59", json={"uf": "Goias"}).status_code, 400)

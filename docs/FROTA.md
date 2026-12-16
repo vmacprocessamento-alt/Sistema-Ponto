@@ -66,6 +66,15 @@ veículo.
   aos e-mails cadastrados (o mesmo Gmail dos backups). Sem e-mail cadastrado, o
   PDF fica só no app.
 
+## Pendências para resolver depois
+
+A aba Frota mostra um cartão "pendências para resolver" enquanto houver:
+seguro sem seguradora cadastrada; veículo com o último CRLV de exercício
+anterior ao ano atual, sem CRLV, ou sem o arquivo enviado; e a anotação livre
+de cada veículo (`pendencia`), que a gestão escreve ou apaga na ficha > Docs.
+Dois veículos já nascem com anotação: a Saveiro FHH3G21 (em transferência, só
+ATPV-e) e a S10 PRE3B59 (documento em nome de terceiro).
+
 ## Dados
 
 Coleções do Firestore, todas acessadas **só pelo backend** (Admin SDK). As
