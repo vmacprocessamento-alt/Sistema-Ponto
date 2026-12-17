@@ -8,7 +8,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -268,6 +268,25 @@ class MotoristaTest(_Base):
         self.assertEqual(self.veiculo()["km_atual"], 148410)
         self.assertEqual(self.veiculo()["km_mes"]["2026-12"], {"ini": 148230, "fim": 148410})
         self.assertFalse(self.http.get("/frota/minha").json()["pendencias"]["saida"])
+
+    def test_km_esquecido_continua_pendente_nos_dias_seguintes(self):
+        self.entrada()
+        self.assertEqual(self.http.get("/frota/minha").json()["atrasadas"], [])
+        self.agora = self.agora + timedelta(days=2)
+        minha = self.http.get("/frota/minha").json()
+        self.assertTrue(minha["pendencias"]["entrada"])
+        self.assertEqual(minha["atrasadas"], [{
+            "dia": "2026-12-15", "placa": "PRE3B59", "nome": "S10", "tipo": "s10", "km_inicio": 148230}])
+        resposta = self.http.post(
+            "/frota/saida", data={"client_id": "envio-saida-atrasada", "km": "148300", "dia": "2026-12-15"},
+            files={"foto": ("p.jpg", _jpeg(), "image/jpeg")})
+        self.assertEqual(resposta.status_code, 200, resposta.text)
+        self.assertEqual(self.db.store["frota_usos"]["u-diego_2026-12-15"]["km_fim"], 148300)
+        self.assertEqual(self.http.get("/frota/minha").json()["atrasadas"], [])
+        # Dia sem veiculo nao vira pendencia; depois do prazo some sozinha.
+        self.http.post("/frota/entrada", data={"client_id": "envio-sem-veic-2", "sem_veiculo": "true"})
+        self.agora = self.agora + timedelta(days=1)
+        self.assertEqual(self.http.get("/frota/minha").json()["atrasadas"], [])
 
     def test_cinco_fotos_quinzenais_deixam_o_veiculo_em_dia(self):
         self.entrada()

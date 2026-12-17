@@ -33,6 +33,14 @@ void main() {
     expect(pedidos, [true, false]);
   });
 
+  testWidgets('km de dia anterior: a tela diz de qual dia e', (tester) async {
+    await abrir(
+        tester,
+        (tirar) => KmSaidaScreen(
+            veiculo: veiculo, dia: '2026-12-15', tirarFoto: tirar));
+    expect(find.textContaining('fim do dia 15/12'), findsOneWidget);
+  });
+
   testWidgets('km do fim do dia: camera ou galeria', (tester) async {
     final pedidos = await abrir(
         tester, (tirar) => KmSaidaScreen(veiculo: veiculo, tirarFoto: tirar));

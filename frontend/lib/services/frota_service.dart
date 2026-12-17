@@ -421,6 +421,15 @@ Map<String, dynamic> aplicarFilaDaFrota(
   final pendencias =
       Map<String, dynamic>.from(saida['pendencias'] as Map? ?? const {});
   final tiposQuinzenais = <String>{};
+  // Km de dia anterior ja guardado no aparelho nao aparece mais como pendente.
+  final saidasNaFila = {
+    for (final envio in fila)
+      if (envio.rota == '/frota/saida') envio.campos['dia'] ?? hoje
+  };
+  saida['atrasadas'] = [
+    for (final item in (saida['atrasadas'] as List? ?? const []))
+      if (!saidasNaFila.contains((item as Map)['dia'])) item
+  ];
   for (final envio in fila) {
     final dia = envio.campos['dia'] ?? hoje;
     if (envio.rota == '/frota/entrada' && dia == hoje) {

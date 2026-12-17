@@ -720,6 +720,7 @@ def minha_frota_endpoint(user=Depends(usuario_autenticado)):
         "uso": None,
         "veiculo": None,
         "pendencias": {"entrada": False, "saida": False, "quinzenal": False},
+        "atrasadas": [],
         "agenda": [],
         "seguro": CONFIG_PADRAO["seguro"],
     }
@@ -750,11 +751,28 @@ def minha_frota_endpoint(user=Depends(usuario_autenticado)):
         resposta["pendencias"]["saida"] = uso.get("km_fim") is None
         resposta["pendencias"]["quinzenal"] = resposta["veiculo"]["quinzenal"]["status"] != "em_dia"
     resposta["pendencias"]["entrada"] = uso is None
+    # Km do fim do dia esquecido em dias anteriores (17/12/2026): continua
+    # aparecendo ate ser informado, pelo prazo em que /frota/saida aceita.
+    for atras in range(1, DIAS_PARA_ENVIAR + 1):
+        dia = hoje - timedelta(days=atras)
+        antigo = _uso_de_hoje(db, user["id"], dia)
+        if not antigo or not antigo.get("placa") or antigo.get("km_fim") is not None:
+            continue
+        do_dia = por_placa.get(antigo["placa"]) or {}
+        resposta["atrasadas"].append({
+            "dia": dia.isoformat(), "placa": antigo["placa"],
+            "nome": do_dia.get("nome") or antigo["placa"], "tipo": do_dia.get("tipo"),
+            "km_inicio": antigo.get("km_inicio"),
+        })
     resposta["agenda"] = [
         item for item in _agenda_aberta(db)
         if item.get("motorista_user_id") == user["id"]
     ]
     return resposta
+
+
+# Prazo para mandar o registro de um dia que passou (fila offline, km esquecido).
+DIAS_PARA_ENVIAR = 7
 
 
 def _exige_motorista(user: dict) -> None:
@@ -771,7 +789,7 @@ def _dia_do_envio(valor: Optional[str], hoje: date) -> date:
     dia = _dia(valor, "Data")
     if dia > hoje:
         return hoje
-    if dia < hoje - timedelta(days=7):
+    if dia < hoje - timedelta(days=DIAS_PARA_ENVIAR):
         raise HTTPException(status_code=400, detail="Data fora do prazo de envio (até 7 dias).")
     return dia
 

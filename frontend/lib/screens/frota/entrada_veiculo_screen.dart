@@ -554,10 +554,13 @@ class KmSaidaScreen extends StatefulWidget {
     super.key,
     required this.veiculo,
     this.kmEntrada,
+    this.dia,
     this.service,
     this.tirarFoto = tirarFotoDaFrota,
   });
 
+  /// Dia do uso ("2026-12-15") quando o km ficou para depois; null = hoje.
+  final String? dia;
   final Map<String, dynamic> veiculo;
   final int? kmEntrada;
   final FrotaService? service;
@@ -606,7 +609,7 @@ class _KmSaidaScreenState extends State<KmSaidaScreen> {
         campos: {
           'client_id': _envio,
           'km': '$km',
-          'dia': FrotaService.diaDe(DateTime.now()),
+          'dia': widget.dia ?? FrotaService.diaDe(DateTime.now()),
         },
         arquivos: {'foto': _foto!},
       );
@@ -639,8 +642,13 @@ class _KmSaidaScreenState extends State<KmSaidaScreen> {
                   fontSize: frotaTituloGrande, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),
-            const Text('Antes de ir embora, fotografe o painel com o km.',
-                style: TextStyle(fontSize: 18)),
+            Text(
+                widget.dia == null
+                    ? 'Antes de ir embora, fotografe o painel com o km.'
+                    : 'Ficou faltando o km do fim do dia ${dataCurta(widget.dia)}. '
+                        'Envie a foto do painel (pode ser uma que já está no '
+                        'celular) e digite o km com que você deixou o veículo.',
+                style: const TextStyle(fontSize: 18)),
             const SizedBox(height: 18),
             CampoFoto(
               titulo: 'Foto do painel (km)',

@@ -243,6 +243,28 @@ class _VeiculoScreenState extends State<VeiculoScreen> {
           ),
         ),
       for (final item in _lista(dados['agenda'])) _agenda(item),
+      for (final atrasada in _lista(dados['atrasadas'])) ...[
+        AvisoFrota(
+          grande: true,
+          icone: Icons.speed,
+          cor: frotaLaranja,
+          fundo: frotaLaranjaFundo,
+          titulo: 'Falta o km do dia ${dataCurta(atrasada['dia'])}',
+          texto: '${atrasada['nome']} · ${atrasada['placa']}: você não '
+              'informou o km do fim do dia.',
+          acao: BotaoGrande(
+            texto: 'Informar o km do dia ${dataCurta(atrasada['dia'])}',
+            icone: Icons.speed,
+            onPressed: () => _abrir(KmSaidaScreen(
+              veiculo: atrasada,
+              kmEntrada: (atrasada['km_inicio'] as num?)?.toInt(),
+              dia: atrasada['dia']?.toString(),
+              service: widget.service,
+            )),
+          ),
+        ),
+        const SizedBox(height: 14),
+      ],
       if (pendencias['entrada'] == true) ...[
         const Text('Qual veículo você vai usar hoje?',
             style: TextStyle(
