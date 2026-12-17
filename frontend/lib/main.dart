@@ -12,6 +12,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_screen.dart';
 import 'services/api_service.dart';
+import 'services/frota_service.dart';
 import 'services/session_service.dart';
 import 'services/storage_state.dart';
 import 'services/theme_service.dart';
@@ -26,6 +27,7 @@ void main() {
     // usando a tela. A fila offline subindo nao pode ser cortada no meio.
     UpdateService.instance
       ..addBusyCheck(() => ApiService.offlineSyncRunning)
+      ..addBusyCheck(() => FrotaService.enviando)
       ..start();
     // Pede ao navegador para nao apagar os dados do app (sessao e fila
     // offline) quando o celular fica com pouco espaco.

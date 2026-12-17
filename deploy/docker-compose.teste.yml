@@ -1,0 +1,15 @@
+# Ambiente de TESTES no mesmo VPS (15/12/2026), numa segunda pasta
+# (/opt/ponto-teste). Ligado pelo .env da pasta de testes:
+#   COMPOSE_PROJECT_NAME=ponto-teste
+#   COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.teste.yml
+# O nome do projeto separa os containers dos de producao, e as portas sao
+# outras (producao usa 8000 e 8080), tambem presas ao 127.0.0.1: o site de
+# testes chega pelo tunel da Cloudflare (ponto-teste... -> localhost:8180).
+# Passo a passo em docs/AMBIENTE_TESTE.md.
+services:
+  backend:
+    ports: !override
+      - "127.0.0.1:8100:8000"
+  frontend:
+    ports: !override
+      - "127.0.0.1:8180:80"

@@ -146,6 +146,8 @@ async def _lifespan(_app):
         asyncio.create_task(_auto_close_breaks_loop()),
         asyncio.create_task(_backup_loop()),
         asyncio.create_task(_field_day_reminder_loop()),
+        # Aba Frota (frota.py): lembretes do dia e relatorio mensal.
+        asyncio.create_task(frota.frota_loop()),
     ]
     try:
         yield
@@ -1992,6 +1994,10 @@ _GROWING_COLLECTIONS = {
     "user_notifications", "daily_entries", "work_schedule_approval_requests",
     "adjustment_requests", "adjustment_conversations", "signature_documents",
     "field_days",
+    # Aba Frota (frota.py). frota_veiculos e frota_config sao pequenas e vao
+    # inteiras; as fotos em si ficam no disco (deploy/backup-frota-fotos.sh).
+    "frota_usos", "frota_checklists", "frota_fotos", "frota_abastecimentos",
+    "frota_manutencoes", "frota_multas", "frota_agenda", "frota_lembretes",
 }
 # Folga na janela do incremental: relogios e o tempo do proprio backup.
 _BACKUP_OVERLAP = timedelta(hours=1)
@@ -5983,3 +5989,12 @@ if __name__ == "__main__":
     import uvicorn
     # Mesma porta do Docker e do README.
     uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+
+
+# --- ABA FROTA (15/12/2026) ---
+# Rotas /frota/... e /internal/frota/... ficam em frota.py, que usa a
+# autenticacao, o Firestore e os avisos daqui. Importado no fim de proposito:
+# tudo o que ele usa ja esta definido.
+import frota  # noqa: E402
+
+app.include_router(frota.router)

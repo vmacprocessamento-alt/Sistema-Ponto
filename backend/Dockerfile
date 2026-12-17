@@ -9,6 +9,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copiar código
 COPY main.py .
 COPY work_schedule_rules.py .
+# Aba Frota: rotas /frota (fotos no disco, metadados em frota_*).
+COPY frota.py .
 
 # Expor porta
 EXPOSE 8000

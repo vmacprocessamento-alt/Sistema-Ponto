@@ -33,6 +33,8 @@ backend FastAPI. Não há mais app Android (APK).
 | [VPS.md](docs/VPS.md) | Produção: VPS, túnel da Cloudflare, atualizar, diagnóstico |
 | [FEATURES.md](docs/FEATURES.md) | Funcionalidades detalhadas |
 | [OFFLINE.md](docs/OFFLINE.md) | Modo offline do app web (PWA) |
+| [FROTA.md](docs/FROTA.md) | Aba Frota: veículos, checklist, fotos, custos, multas e integrações |
+| [AMBIENTE_TESTE.md](docs/AMBIENTE_TESTE.md) | Ambiente de testes separado da produção |
 | [OPERATIONAL_CONFIG.md](docs/OPERATIONAL_CONFIG.md) | Configuração operacional |
 | [RECOVERY.md](docs/RECOVERY.md) | Recuperação automática após queda de energia |
 | [DEPLOY.md](docs/DEPLOY.md) | Guia geral de publicação (produção atual: VPS.md) |

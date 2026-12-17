@@ -5,7 +5,8 @@
   "scripts": {
     "batidas": "node batidas.js",
     "cadastro": "node cadastro_admin.js",
-    "suite": "node web_suite.js"
+    "suite": "node web_suite.js",
+    "frota": "node frota.js"
   },
   "dependencies": {
     "playwright": "1.48.2"
