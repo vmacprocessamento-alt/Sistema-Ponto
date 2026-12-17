@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -76,6 +75,10 @@ class _EntradaVeiculoScreenState extends State<EntradaVeiculoScreen> {
     final km = kmTexto(veiculo['km_atual']);
     final com = veiculo['com'] as Map?;
     final comigo = dataCurta(veiculo['ultima_vez_comigo']);
+    if (veiculo['meu'] == true) return '$km · está com você';
+    if (veiculo['ocupado'] == true) {
+      return 'Com ${com?['nome'] ?? 'outra pessoa'}. Só depois que liberar.';
+    }
     if (com != null) return '$km · com ${com['nome']} hoje';
     if (comigo.isNotEmpty) return '$km · última vez com você em $comigo';
     return '$km · livre hoje';
@@ -104,31 +107,41 @@ class _EntradaVeiculoScreenState extends State<EntradaVeiculoScreen> {
                   elevation: 1,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
-                    onTap: _enviando ? null : () => _escolher(veiculo),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Row(
-                        children: [
-                          ImagemVeiculo(veiculo['tipo']?.toString(), largura: 96),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${veiculo['nome']} · ${veiculo['placa']}',
-                                  style: const TextStyle(
-                                      fontSize: frotaTextoGrande,
-                                      fontWeight: FontWeight.w700),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(_situacao(veiculo),
-                                    style: const TextStyle(fontSize: 16)),
-                              ],
+                    onTap: _enviando || veiculo['ocupado'] == true
+                        ? null
+                        : () => _escolher(veiculo),
+                    child: Opacity(
+                      opacity: veiculo['ocupado'] == true ? 0.45 : 1,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            ImagemVeiculo(veiculo['tipo']?.toString(),
+                                largura: 96),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${veiculo['nome']} · ${veiculo['placa']}',
+                                    style: const TextStyle(
+                                        fontSize: frotaTextoGrande,
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(_situacao(veiculo),
+                                      style: const TextStyle(fontSize: 16)),
+                                ],
+                              ),
                             ),
-                          ),
-                          const Icon(Icons.chevron_right, size: 32),
-                        ],
+                            Icon(
+                                veiculo['ocupado'] == true
+                                    ? Icons.lock_outline
+                                    : Icons.chevron_right,
+                                size: 32),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -186,8 +199,8 @@ class PerguntaChecklist extends StatelessWidget {
           ),
           child: Text(texto,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w700)),
+              style:
+                  const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
         ),
       ),
     );
@@ -300,7 +313,8 @@ class CampoFoto extends StatelessWidget {
                             : 'Tocar para fotografar',
                         style: TextStyle(
                             fontSize: 15,
-                            color: tirada ? frotaVerde : const Color(0xFF4A4341),
+                            color:
+                                tirada ? frotaVerde : const Color(0xFF4A4341),
                             fontWeight: FontWeight.w600),
                       ),
                     ],
@@ -536,7 +550,8 @@ class _ChecklistEntradaScreenState extends State<ChecklistEntradaScreen> {
             CampoKm(controller: _km, onChanged: (_) => setState(() {})),
             const SizedBox(height: 22),
             BotaoGrande(
-              texto: _problema ? 'Enviar e avisar a gestão' : 'Tudo certo, enviar',
+              texto:
+                  _problema ? 'Enviar e avisar a gestão' : 'Tudo certo, enviar',
               icone: Icons.check_circle_outline,
               carregando: _enviando,
               onPressed: _enviar,

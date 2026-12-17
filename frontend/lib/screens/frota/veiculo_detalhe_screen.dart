@@ -54,8 +54,18 @@ class _VeiculoDetalheScreenState extends TelaFrotaState<VeiculoDetalheScreen> {
                       '${v['km_atualizado_em'] != null ? ' · em ${dataCurta(v['km_atualizado_em'])}' : ''}',
                       style: const TextStyle(fontWeight: FontWeight.w600)),
                   Text(com == null
-                      ? 'Sem motorista hoje'
-                      : 'Hoje com ${com['nome']}, desde ${com['desde']}'),
+                      ? 'Livre'
+                      : com['fixo'] == true
+                          ? 'Com ${com['nome']} desde ${com['desde']}, até liberar'
+                          : 'Hoje com ${com['nome']}, desde ${com['desde']}'),
+                  if (com?['fixo'] == true)
+                    TextButton.icon(
+                      onPressed: () => gravar(
+                          () => service.liberarVeiculo(widget.placa),
+                          sucesso: 'Veículo liberado.'),
+                      icon: const Icon(Icons.lock_open),
+                      label: Text('Liberar (tirar de ${com!['nome']})'),
+                    ),
                 ],
               ),
             ),

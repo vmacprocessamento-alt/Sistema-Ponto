@@ -33,6 +33,25 @@ void main() {
     expect(pedidos, [true, false]);
   });
 
+  testWidgets('veiculo ocupado nao abre o checklist', (tester) async {
+    await abrir(
+        tester,
+        (tirar) => EntradaVeiculoScreen(veiculos: const [
+              {
+                'placa': 'PRE3B59', 'nome': 'S10', 'tipo': 's10',
+                'ocupado': true, 'com': {'nome': 'Diego'}
+              },
+              {'placa': 'REP7B39', 'nome': 'S10', 'tipo': 's10', 'meu': true},
+            ], tirarFoto: tirar));
+    expect(find.textContaining('Com Diego'), findsOneWidget);
+    await tester.tap(find.text('S10 · PRE3B59'));
+    await tester.pumpAndSettle();
+    expect(find.text('Checklist do veículo'), findsNothing);
+    await tester.tap(find.text('S10 · REP7B39'));
+    await tester.pumpAndSettle();
+    expect(find.text('Checklist do veículo'), findsOneWidget);
+  });
+
   testWidgets('km de dia anterior: a tela diz de qual dia e', (tester) async {
     await abrir(
         tester,

@@ -269,6 +269,35 @@ class MotoristaTest(_Base):
         self.assertEqual(self.veiculo()["km_mes"]["2026-12"], {"ini": 148230, "fim": 148410})
         self.assertFalse(self.http.get("/frota/minha").json()["pendencias"]["saida"])
 
+    def test_veiculo_fica_com_o_operador_ate_liberar(self):
+        self.entrada()
+        self.agora = self.agora + timedelta(days=3)      # nao cai a meia-noite
+        self.como(RAFAEL)
+        lista = {item["placa"]: item for item in self.http.get("/frota/minha").json()["veiculos"]}
+        self.assertTrue(lista["PRE3B59"]["ocupado"])
+        self.assertEqual(lista["PRE3B59"]["com"]["nome"], "Diego")
+        recusa = self.entrada(envio="envio-rafael-1", km=148300)
+        self.assertEqual(recusa.status_code, 409)
+        self.assertIn("Diego", recusa.json()["detail"])
+        self.como(DIEGO)
+        minha = self.http.get("/frota/minha").json()
+        self.assertEqual(minha["meu_veiculo"]["placa"], "PRE3B59")
+        self.assertTrue(minha["veiculos"][0]["meu"])
+        self.assertEqual(self.entrada(envio="envio-diego-2", km=148300).status_code, 200)
+        self.assertEqual(self.veiculo()["responsavel"]["dia"], "2026-12-15")
+        self.assertEqual(self.http.post("/frota/liberar").json()["liberados"], ["PRE3B59"])
+        self.assertIsNone(self.veiculo()["responsavel"])
+        self.como(RAFAEL)
+        self.assertEqual(self.entrada(envio="envio-rafael-2", km=148310).status_code, 200)
+        # Trocar de veiculo solta o anterior; a gestao tambem destrava.
+        self.assertEqual(self.entrada(placa="REP7B39", envio="envio-rafael-3", km=50000).status_code, 200)
+        self.assertIsNone(self.veiculo()["responsavel"])
+        self.assertEqual(self.http.post("/frota/veiculos/REP7B39/liberar").status_code, 403)
+        self.como(GESTORA)
+        self.assertTrue(self.http.post("/frota/veiculos/REP7B39/liberar").json()["liberado"])
+        self.assertEqual(len(self.avisos("u-rafael")), 1)
+        self.assertIsNone(self.db.store["frota_veiculos"]["REP7B39"]["responsavel"])
+
     def test_km_esquecido_continua_pendente_nos_dias_seguintes(self):
         self.entrada()
         self.assertEqual(self.http.get("/frota/minha").json()["atrasadas"], [])

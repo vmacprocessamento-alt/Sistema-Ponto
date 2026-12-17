@@ -215,6 +215,13 @@ class FrotaService {
     }
   }
 
+  /// O operador devolve o veiculo que esta com ele.
+  Future<void> liberarMeuVeiculo() => _chamar('POST', '/frota/liberar');
+
+  /// A gestao destrava o veiculo de quem esqueceu de liberar.
+  Future<void> liberarVeiculo(String placa) =>
+      _chamar('POST', '/frota/veiculos/$placa/liberar');
+
   Future<Map<String, dynamic>> visaoGeral() => _mapa('GET', '/frota/visao-geral');
   Future<Map<String, dynamic>> veiculo(String placa) =>
       _mapa('GET', '/frota/veiculos/$placa');

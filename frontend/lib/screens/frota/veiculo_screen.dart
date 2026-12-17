@@ -129,6 +129,37 @@ class _VeiculoScreenState extends State<VeiculoScreen> {
     if (mounted) await _carregar();
   }
 
+  Future<void> _liberar(Map<String, dynamic> meu) async {
+    final rotulo = '${meu['nome']} · ${meu['placa']}';
+    final sim = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Liberar o veículo?'),
+        content: Text(
+            '$rotulo fica livre para outra pessoa usar. '
+            'Para usar de novo, é só escolher o veículo outra vez.',
+            style: const TextStyle(fontSize: 17)),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Não')),
+          FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Liberar')),
+        ],
+      ),
+    );
+    if (sim != true || !mounted) return;
+    try {
+      await _service.liberarMeuVeiculo();
+      if (!mounted) return;
+      avisarNaTela(context, 'Veículo liberado.');
+      await _carregar();
+    } catch (erro) {
+      if (mounted) avisarNaTela(context, erro.toString(), erro: true);
+    }
+  }
+
   Future<void> _responderAgenda(Map<String, dynamic> item, bool confirmar) async {
     try {
       await _service.responderAgenda(item['id'].toString(), confirmar);
@@ -293,6 +324,20 @@ class _VeiculoScreenState extends State<VeiculoScreen> {
               veiculos: _lista(dados['veiculos']), service: widget.service)),
         ),
       ],
+      if (dados['meu_veiculo'] != null && veiculo == null) ...[
+        const SizedBox(height: 14),
+        AvisoFrota(
+          grande: true,
+          icone: Icons.lock_outline,
+          cor: frotaCinza,
+          fundo: frotaCinzaFundo,
+          titulo: 'Está com você: '
+              '${(dados['meu_veiculo'] as Map)['nome']} · '
+              '${(dados['meu_veiculo'] as Map)['placa']}',
+          texto: 'Ninguém mais consegue escolher este veículo até você liberar.',
+        ),
+        const SizedBox(height: 12),
+      ],
       if (veiculo != null) ...[
         Card(
           child: Padding(
@@ -321,6 +366,12 @@ class _VeiculoScreenState extends State<VeiculoScreen> {
           ),
         ),
         const SizedBox(height: 14),
+        if (dados['meu_veiculo'] != null) ...[
+          const Text(
+              'O veículo fica com você até liberar. Ninguém mais consegue escolher.',
+              style: TextStyle(fontSize: 16)),
+          const SizedBox(height: 14),
+        ],
         if (pendencias['saida'] == true) ...[
           BotaoGrande(
             texto: 'Registrar km do fim do dia',
@@ -373,6 +424,16 @@ class _VeiculoScreenState extends State<VeiculoScreen> {
           secundario: true,
           onPressed: () =>
               _abrir(DocumentoVeiculoScreen(veiculo: veiculo, service: widget.service)),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (dados['meu_veiculo'] != null) ...[
+        BotaoGrande(
+          texto: 'Liberar veículo',
+          icone: Icons.lock_open,
+          secundario: true,
+          onPressed: () => _liberar(
+              Map<String, dynamic>.from(dados['meu_veiculo'] as Map)),
         ),
         const SizedBox(height: 12),
       ],

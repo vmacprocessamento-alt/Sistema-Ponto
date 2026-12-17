@@ -346,6 +346,7 @@ def _veiculo_novo(base: dict) -> dict:
         },
         "ultima": {"oleo_km": None, "pneus_km": None, "revisao_km": None, "correia_km": None},
         "motorista_hoje": None,
+        "responsavel": None,
         "ultimos_motoristas": {},
         "quinzenal_ultimo": None,
         "quinzenal_lote": None,
@@ -466,7 +467,19 @@ def situacao_quinzenal(veiculo: dict, hoje: date) -> dict:
             "dias_atraso": max(0, atraso)}
 
 
+def _responsavel(veiculo: dict) -> Optional[dict]:
+    """Quem esta com o veiculo ate liberar (17/12/2026): a escolha nao cai
+    mais a meia-noite, e ninguem mais escolhe o veiculo enquanto isso."""
+    atual = veiculo.get("responsavel")
+    return atual if isinstance(atual, dict) and atual.get("user_id") else None
+
+
 def _com_hoje(veiculo: dict, hoje: date) -> Optional[dict]:
+    fixo = _responsavel(veiculo)
+    if fixo:
+        dia = str(fixo.get("dia") or "")
+        return {"user_id": fixo["user_id"], "nome": fixo.get("nome"),
+                "desde": f"{dia[8:10]}/{dia[5:7]}" if len(dia) >= 10 else "", "fixo": True}
     atual = veiculo.get("motorista_hoje")
     if isinstance(atual, dict) and atual.get("dia") == hoje.isoformat():
         return {"user_id": atual.get("user_id"), "nome": atual.get("nome"), "desde": atual.get("desde")}
@@ -719,6 +732,7 @@ def minha_frota_endpoint(user=Depends(usuario_autenticado)):
         "veiculos": [],
         "uso": None,
         "veiculo": None,
+        "meu_veiculo": None,
         "pendencias": {"entrada": False, "saida": False, "quinzenal": False},
         "atrasadas": [],
         "agenda": [],
@@ -732,7 +746,12 @@ def minha_frota_endpoint(user=Depends(usuario_autenticado)):
     por_placa = {item["placa"]: item for item in veiculos}
     for item in veiculos:
         ultima = (item.get("ultimos_motoristas") or {}).get(user["id"])
+        dono = (_responsavel(item) or {}).get("user_id")
+        if dono == user["id"]:
+            resposta["meu_veiculo"] = {"placa": item["placa"], "nome": item.get("nome"), "tipo": item.get("tipo")}
         resposta["veiculos"].append({
+            "meu": dono == user["id"],
+            "ocupado": bool(dono) and dono != user["id"],
             "placa": item["placa"],
             "nome": item.get("nome"),
             "tipo": item.get("tipo"),
@@ -741,7 +760,7 @@ def minha_frota_endpoint(user=Depends(usuario_autenticado)):
             "ultima_vez_comigo": ultima,
         })
     # O ultimo veiculo da pessoa vem primeiro (quase sempre e o mesmo).
-    resposta["veiculos"].sort(key=lambda item: (item["ultima_vez_comigo"] is None, -(
+    resposta["veiculos"].sort(key=lambda item: (not item["meu"], item["ultima_vez_comigo"] is None, -(
         date.fromisoformat(item["ultima_vez_comigo"]).toordinal() if item["ultima_vez_comigo"] else 0)))
     resposta["uso"] = uso
     resposta["seguro"] = _config(db)["seguro"]
@@ -833,6 +852,13 @@ def entrada_endpoint(
     veiculo = _veiculo(db, _placa(placa))
     if veiculo.get("ativo") is False:
         raise HTTPException(status_code=400, detail="Este veículo está desativado.")
+    dono = _responsavel(veiculo)
+    if dono and dono["user_id"] != user["id"]:
+        raise HTTPException(
+            status_code=409,
+            detail=f"A {_rotulo(veiculo)} está com {dono.get('nome') or 'outra pessoa'}. "
+                   "Peça para liberar o veículo antes de escolher.",
+        )
     if pneus_luzes_ok is None or sem_dano_barulho is None:
         raise HTTPException(status_code=400, detail="Responda as duas perguntas do checklist.")
     leitura = _km(km)
@@ -873,6 +899,10 @@ def entrada_endpoint(
     ultimos = dict(veiculo.get("ultimos_motoristas") or {})
     ultimos[user["id"]] = quando.isoformat()
     campos["ultimos_motoristas"] = ultimos
+    # O veiculo fica com a pessoa ate ela liberar; trocar de veiculo solta o anterior.
+    campos["responsavel"] = dono or {
+        "user_id": user["id"], "nome": _primeiro_nome(user.get("name")), "dia": quando.isoformat()}
+    _soltar_veiculos(db, user["id"], menos=veiculo["placa"])
     if quando == hoje:
         campos["motorista_hoje"] = {
             "user_id": user["id"], "nome": _primeiro_nome(user.get("name")),
@@ -891,6 +921,41 @@ def entrada_endpoint(
             corpo += f" {nota}"
         _avisar(db, _gestores(db), "Checklist com problema", corpo, "frota_checklist", envio)
     return {"status": "success", "uso": {"id": uso_ref.id, **_limpo(uso)}, "regrediu": leitura < (veiculo.get("km_atual") or 0)}
+
+
+def _soltar_veiculos(db, user_id: str, menos: Optional[str] = None) -> List[dict]:
+    """Libera os veiculos que estao com a pessoa. Devolve os liberados."""
+    soltos = []
+    for item in _veiculos(db):
+        if item["placa"] == menos or (_responsavel(item) or {}).get("user_id") != user_id:
+            continue
+        db.collection("frota_veiculos").document(item["placa"]).update(
+            {"responsavel": None, "motorista_hoje": None, "updated_at": _carimbo()})
+        soltos.append(item)
+    return soltos
+
+
+@router.post("/frota/liberar")
+def liberar_meu_veiculo_endpoint(user=Depends(usuario_autenticado)):
+    """O operador devolve o veiculo: volta a ficar livre para os outros."""
+    _exige_motorista(user)
+    soltos = _soltar_veiculos(_core().get_firestore_admin(), user["id"])
+    return {"status": "success", "liberados": [item["placa"] for item in soltos]}
+
+
+@router.post("/frota/veiculos/{placa}/liberar")
+def liberar_veiculo_endpoint(placa: str, user=Depends(gestor)):
+    """A gestao destrava o veiculo (o operador esqueceu de liberar)."""
+    db = _core().get_firestore_admin()
+    veiculo = _veiculo(db, _placa(placa))
+    dono = _responsavel(veiculo)
+    db.collection("frota_veiculos").document(veiculo["placa"]).update(
+        {"responsavel": None, "motorista_hoje": None, "updated_at": _carimbo()})
+    if dono and dono["user_id"] != user["id"]:
+        _avisar(db, [dono["user_id"]], "Veículo liberado",
+                f"A gestão liberou a {_rotulo(veiculo)}. Ela não está mais com você.",
+                "frota_veiculo", veiculo["placa"], tela="veiculo")
+    return {"status": "success", "liberado": bool(dono)}
 
 
 @router.post("/frota/saida")
