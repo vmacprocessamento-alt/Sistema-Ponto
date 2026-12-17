@@ -214,6 +214,31 @@ class PerguntaChecklist extends StatelessWidget {
 
 /// Botao de foto: antes "Tocar para fotografar", depois a miniatura com
 /// "Foto tirada" (toque de novo para refazer).
+/// "Escolher foto do celular": para quem ja tirou a foto e esqueceu de
+/// enviar (17/12/2026). Fica logo abaixo do campo que abre a camera.
+class BotaoGaleria extends StatelessWidget {
+  const BotaoGaleria({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(Icons.photo_library_outlined, size: 26),
+        label: const Text('Escolher foto do celular',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+      ),
+    );
+  }
+}
+
 class CampoFoto extends StatelessWidget {
   const CampoFoto({
     super.key,
@@ -368,8 +393,8 @@ class _ChecklistEntradaScreenState extends State<ChecklistEntradaScreen> {
         temFotoProblema: _fotoProblema != null,
       );
 
-  Future<void> _fotografar(bool painel) async {
-    final foto = await widget.tirarFoto();
+  Future<void> _fotografar(bool painel, {bool camera = true}) async {
+    final foto = await widget.tirarFoto(camera: camera);
     if (foto == null || !mounted) return;
     setState(() => painel ? _fotoPainel = foto : _fotoProblema = foto);
   }
@@ -498,6 +523,7 @@ class _ChecklistEntradaScreenState extends State<ChecklistEntradaScreen> {
                 altura: 96,
                 onTap: () => _fotografar(false),
               ),
+              BotaoGaleria(onPressed: () => _fotografar(false, camera: false)),
             ],
             const SizedBox(height: 22),
             CampoFoto(
@@ -505,6 +531,7 @@ class _ChecklistEntradaScreenState extends State<ChecklistEntradaScreen> {
               foto: _fotoPainel,
               onTap: () => _fotografar(true),
             ),
+            BotaoGaleria(onPressed: () => _fotografar(true, camera: false)),
             const SizedBox(height: 14),
             CampoKm(controller: _km, onChanged: (_) => setState(() {})),
             const SizedBox(height: 22),
@@ -623,6 +650,10 @@ class _KmSaidaScreenState extends State<KmSaidaScreen> {
                 if (foto != null && mounted) setState(() => _foto = foto);
               },
             ),
+            BotaoGaleria(onPressed: () async {
+              final foto = await widget.tirarFoto(camera: false);
+              if (foto != null && mounted) setState(() => _foto = foto);
+            }),
             const SizedBox(height: 14),
             CampoKm(controller: _km),
             const SizedBox(height: 22),
