@@ -19,6 +19,9 @@ Ficam só no VPS (vieram do PC na migração):
 
 ## Exportar o GPS das batidas de uma pessoa
 
+O jeito fácil é pelo app: Gestão → Usuários → ícone de localização ("Baixar GPS
+das batidas") no cartão da pessoa (só admin; fica na auditoria). Pelo terminal:
+
 ```bash
 cd /opt/ponto && git pull
 docker compose exec -T -e NOME=crys backend python - < deploy/exportar_gps.py

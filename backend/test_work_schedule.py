@@ -2688,5 +2688,31 @@ class ExportarGpsTest(unittest.TestCase):
         ])
         self.assertEqual(link, "https://www.google.com/maps?q=-15.79,-47.88")
 
+    def test_admin_baixa_o_gps_pelo_app(self):
+        # 21/12/2026: botao "Baixar GPS das batidas" em Gestao > Usuarios.
+        import openpyxl
+
+        db = _FakeDb()
+        db.store["users"] = {"c1": {"name": "Crysnamurt Alves"}}
+        db.store["time_records"] = {
+            "a": {"user_id": "c1", "record_type": "check_in", "timestamp": "2026-11-10T21:24:42",
+                  "latitude": -15.79, "longitude": -47.88},
+        }
+        admin = {"id": "a1", "role": "admin", "name": "Rodrigo"}
+        with mock.patch.object(main, "get_firestore_admin", return_value=db), \
+                mock.patch.object(main, "firestore", types.SimpleNamespace(SERVER_TIMESTAMP="ts")):
+            response = main.admin_user_gps_endpoint("c1", admin)
+            with self.assertRaises(main.HTTPException) as gestor:
+                main.admin_user_gps_endpoint("c1", {"id": "g1", "role": "manager"})
+            with self.assertRaises(main.HTTPException) as ninguem:
+                main.admin_user_gps_endpoint("zz", admin)
+        self.assertEqual((gestor.exception.status_code, ninguem.exception.status_code), (403, 404))
+        self.assertIn("GPS_Crysnamurt_Alves.xlsx", response.headers["content-disposition"])
+        ws = openpyxl.load_workbook(io.BytesIO(response.body)).active
+        self.assertEqual(ws.cell(row=2, column=3).value, "Entrada")
+        self.assertEqual(ws.cell(row=2, column=6).hyperlink.target, "https://www.google.com/maps?q=-15.79,-47.88")
+        [audit] = db.store["system_audits"].values()
+        self.assertEqual((audit["action"], audit["target_user_id"]), ("export_gps", "c1"))
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'dart:async';
 import '../services/api_service.dart';
 import '../services/app_version.dart';
+import '../services/export_service.dart';
 import '../utils/batch_entry.dart';
 import '../utils/cpf.dart';
 import '../utils/default_password.dart';
@@ -156,6 +157,29 @@ class _UsersListTabState extends State<_UsersListTab> {
         onSave: () => _fetchUsers(),
       ),
     );
+  }
+
+  /// Planilha com o GPS de todas as batidas da pessoa (21/12/2026), baixada
+  /// no navegador. So admin.
+  Future<void> _downloadGps(dynamic user) async {
+    final name = user['name']?.toString() ?? 'pessoa';
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+        SnackBar(content: Text('Gerando a planilha de GPS de $name...')));
+    try {
+      await ExportService()
+          .downloadGps(userId: user['id'].toString(), name: name);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+            SnackBar(content: Text('Planilha de GPS de $name baixada.')));
+    } catch (e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+            content: Text('Não deu para baixar o GPS: '
+                '${e.toString().replaceFirst('Exception: ', '')}')));
+    }
   }
 
   void _openDailyEntries(dynamic user) {
@@ -467,6 +491,13 @@ class _UsersListTabState extends State<_UsersListTab> {
                         icon: const Icon(Icons.event_available,
                             color: wineColor, size: 22),
                         onPressed: () => _openDailyEntries(user),
+                      ),
+                    if (_isAdmin)
+                      IconButton(
+                        tooltip: 'Baixar GPS das batidas',
+                        icon: const Icon(Icons.location_on_outlined,
+                            color: wineColor, size: 22),
+                        onPressed: () => _downloadGps(user),
                       ),
                     if (_isAdmin)
                       const Icon(Icons.edit, color: wineColor, size: 20),

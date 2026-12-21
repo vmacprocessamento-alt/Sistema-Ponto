@@ -90,6 +90,34 @@ class ExportService {
     }
   }
 
+  /// GPS de todas as batidas de [userId] (21/12/2026): a planilha do backend
+  /// (data, hora, batida, latitude, longitude, link do mapa), baixada como
+  /// GPS_<Nome>.xlsx. So admin.
+  Future<void> downloadGps(
+      {required String userId, required String name}) async {
+    final response = await http.get(
+      Uri.parse(
+          '$backendUrl/admin/users/${Uri.encodeComponent(userId)}/gps.xlsx'),
+      headers: await _authorizedHeaders(),
+    );
+    if (response.statusCode != 200) {
+      var detail = 'erro ${response.statusCode}';
+      try {
+        detail = (json.decode(utf8.decode(response.bodyBytes)) as Map)['detail']
+                ?.toString() ??
+            detail;
+      } catch (_) {}
+      throw Exception(detail);
+    }
+    final fileName = 'GPS_${name.trim().split(RegExp(r'\s+')).join('_')}';
+    await FileSaver.instance.saveFile(
+      name: fileName,
+      bytes: response.bodyBytes,
+      ext: 'xlsx',
+      mimeType: MimeType.microsoftExcel,
+    );
+  }
+
   bool _isInternExport(Map<String, dynamic> data) {
     final role = data['employee']?['role']?.toString().toLowerCase() ?? '';
     final customRole = data['custom_role']?.toString().toLowerCase() ?? '';

@@ -21,6 +21,7 @@ from typing import Optional, List, Dict, Any, Tuple
 from zoneinfo import ZoneInfo
 
 import httpx
+import io
 import openpyxl
 from openpyxl.styles import Alignment, Font, Border, Side
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Request
@@ -4553,6 +4554,92 @@ def admin_delete_daily_entry_endpoint(
     ref.delete()
     _daily_entry_audit(db, "admin_delete_daily_entry", admin, entry, reason)
     return {"status": "deleted", "id": entry_id}
+
+# --- GPS DAS BATIDAS (21/12/2026) ---
+# O admin baixa, pelo app (Gestao > Usuarios), uma planilha com o GPS de
+# todas as batidas de uma pessoa: data, hora, batida, latitude, longitude e o
+# link do mapa. So le; cada exportacao fica na auditoria (e localizacao de
+# pessoa). O deploy/exportar_gps.py usa a mesma planilha pelo terminal.
+
+_GPS_TYPES = {
+    "check_in": "Entrada",
+    "check_out": "Saída",
+    "break_start": "Pausa 1 (início)",
+    "break_end": "Pausa 1 (fim)",
+    "entry_3": "Pausa 2 (início)",
+    "exit_3": "Pausa 2 (fim)",
+}
+_GPS_MEALS = {"almoco": "Almoço", "janta": "Janta"}
+
+def gps_workbook_bytes(records: List[dict]) -> bytes:
+    """Planilha .xlsx com uma linha por batida, em ordem de horario."""
+    from openpyxl.utils import get_column_letter
+
+    ordered = sorted(records, key=lambda b: str(b.get("timestamp") or ""))
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "GPS"
+    ws.append(["Data", "Hora", "Batida", "Latitude", "Longitude", "Mapa", "Origem", "Offline", "Observação"])
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for record in ordered:
+        stamp = str(record.get("timestamp") or "")
+        try:
+            moment = datetime.fromisoformat(stamp[:19])
+            day, hour = moment.strftime("%d/%m/%Y"), moment.strftime("%H:%M:%S")
+        except ValueError:
+            day, hour = stamp, ""
+        kind = _GPS_TYPES.get(str(record.get("record_type")), str(record.get("record_type") or ""))
+        meal = _GPS_MEALS.get(str(record.get("meal") or ""))
+        if meal:
+            kind = f"{meal} ({'início' if 'início' in kind else 'fim'})"
+        lat, lng = record.get("latitude"), record.get("longitude")
+        row = ws.max_row + 1
+        ws.append([
+            day, hour, kind,
+            lat if lat is not None else "sem GPS",
+            lng if lng is not None else "",
+            "", str(record.get("location") or ""),
+            "sim" if record.get("offline") or record.get("synced_from_offline") else "",
+            str(record.get("notes") or ""),
+        ])
+        if lat is not None and lng is not None:
+            link = ws.cell(row=row, column=6)
+            link.value = "abrir no mapa"
+            link.hyperlink = f"https://www.google.com/maps?q={lat},{lng}"
+            link.font = Font(color="0563C1", underline="single")
+    for index, width in enumerate([12, 10, 18, 12, 12, 14, 22, 8, 50], start=1):
+        ws.column_dimensions[get_column_letter(index)].width = width
+    ws.freeze_panes = "A2"
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+@app.get("/admin/users/{user_id}/gps.xlsx")
+def admin_user_gps_endpoint(user_id: str, admin=Depends(require_admin_user)):
+    if admin.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Apenas admin pode baixar o GPS das batidas.")
+    db = get_firestore_admin()
+    snapshot = db.collection("users").document(user_id.strip()).get()
+    if not snapshot.exists:
+        raise HTTPException(status_code=404, detail="Usuario nao encontrado.")
+    name = str((snapshot.to_dict() or {}).get("name") or "pessoa")
+    records = [doc.to_dict() or {} for doc in
+               db.collection("time_records").where("user_id", "==", snapshot.id).stream()]
+    db.collection("system_audits").document().set({
+        "action": "export_gps",
+        "target_user_id": snapshot.id,
+        "records": len(records),
+        "admin_id": admin["id"],
+        "admin_name": admin.get("name", ""),
+        "created_at": firestore.SERVER_TIMESTAMP,
+    })
+    filename = "GPS_" + "_".join(re.sub(r"[^\w ]", "", name).split()) + ".xlsx"
+    return Response(
+        content=gps_workbook_bytes(records),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 # --- EQUIPE DE CAMPO DO DIA (01/12/2026) ---
 # O gestor marca, por pessoa da equipe de campo e por dia, o projeto, FOLGA
