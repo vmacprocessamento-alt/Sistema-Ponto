@@ -2647,5 +2647,46 @@ class FieldDayTest(unittest.TestCase):
         main.clear_field_day_endpoint("f1", "2026-11-30", self.admin)
         self.assertFalse(self.db.store["users"]["f1"].get("field_last_project"))
 
+
+@needs_main
+class ExportarGpsTest(unittest.TestCase):
+    """deploy/exportar_gps.py (21/12/2026): planilha com o GPS das batidas de
+    uma pessoa, so leitura."""
+
+    def test_planilha_com_link_do_mapa_e_sem_gps(self):
+        import runpy
+        import tempfile
+        import openpyxl
+
+        db = _FakeDb()
+        db.store["users"] = {"c1": {"name": "Crysnamurt Alves"}, "g1": {"name": "Guilherme"}}
+        db.store["time_records"] = {
+            "a": {"user_id": "c1", "record_type": "check_in", "timestamp": "2026-11-10T21:24:42",
+                  "latitude": -15.79, "longitude": -47.88, "location": "App"},
+            "b": {"user_id": "c1", "record_type": "break_start", "timestamp": "2026-11-11T03:58:33",
+                  "latitude": -15.8, "longitude": -47.9, "meal": "janta"},
+            "c": {"user_id": "c1", "record_type": "break_end", "timestamp": "2026-11-11T04:58:33",
+                  "location": "Sistema (Auto)"},
+            "d": {"user_id": "g1", "record_type": "check_in", "timestamp": "2026-11-10T07:00:00"},
+        }
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "deploy", "exportar_gps.py")
+        with tempfile.TemporaryDirectory() as pasta:
+            saida = os.path.join(pasta, "gps.xlsx")
+            with mock.patch.dict(os.environ, {"NOME": "crys", "SAIDA": saida}), \
+                    mock.patch.object(main, "get_firestore_admin", return_value=db), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO):
+                runpy.run_path(script, run_name="__main__")
+            wb = openpyxl.load_workbook(saida)
+            ws = wb.active
+            linhas = [list(row) for row in ws.iter_rows(min_row=2, values_only=True)]
+            link = ws.cell(row=2, column=6).hyperlink.target
+            wb.close()
+        self.assertEqual([linha[:5] for linha in linhas], [
+            ["10/11/2026", "21:24:42", "Entrada", -15.79, -47.88],
+            ["11/11/2026", "03:58:33", "Janta (início)", -15.8, -47.9],
+            ["11/11/2026", "04:58:33", "Pausa 1 (fim)", "sem GPS", None],
+        ])
+        self.assertEqual(link, "https://www.google.com/maps?q=-15.79,-47.88")
+
 if __name__ == "__main__":
     unittest.main()

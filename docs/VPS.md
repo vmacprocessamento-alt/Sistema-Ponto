@@ -17,6 +17,19 @@ Ficam só no VPS (vieram do PC na migração):
   a última versão do app publicada: 0.1, 0.2...)
 - `/opt/ponto/.env` com `COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.vps.yml`
 
+## Exportar o GPS das batidas de uma pessoa
+
+```bash
+cd /opt/ponto && git pull
+docker compose exec -T -e NOME=crys backend python - < deploy/exportar_gps.py
+```
+
+Gera `backend/data/GPS_pontos.xlsx` (data, hora, batida, latitude, longitude,
+link do mapa, origem, offline, observação) com todas as batidas da pessoa cujo
+nome começa com `NOME`. Só lê. Copie para o PC com
+`scp root@<ip>:/opt/ponto/backend/data/GPS_pontos.xlsx .` e apague do servidor
+depois (é localização de pessoa).
+
 ## Atualizar
 
 ```bash
